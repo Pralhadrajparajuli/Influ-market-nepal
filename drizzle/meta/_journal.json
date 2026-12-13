@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797149245606,
+      "tag": "0000_narrow_shinko_yamashiro",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797149700000,
+      "tag": "0001_rename_niche_to_content_category",
+      "breakpoints": true
+    }
+  ]
+}

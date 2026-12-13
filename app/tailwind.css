@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-dm-sans);
+  --font-display: var(--font-manrope);
+  --color-ink: #151619;
+  --color-night-raised: #202126;
+  --color-paper: #f5f3ed;
+  --color-lime: #d8fb5e;
+  --color-lime-strong: #bbdf43;
+  --color-coral: #ff765e;
+  --color-lavender: #b5a2ff;
+}
+
+@theme {
+  --animate-enter-up: enter-up .7s ease-out both;
+  --animate-enter: enter .9s .12s both;
+  --animate-float-note: float-note 5.5s ease-in-out infinite;
+  --animate-rotate-slow: rotate-slow 16s linear infinite;
+
+  @keyframes enter-up {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(8px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes float-note {
+    0%, 100% { transform: translateY(0) rotate(0); }
+    50% { transform: translateY(-8px) rotate(-1deg); }
+  }
+
+  @keyframes rotate-slow {
+    to { transform: rotate(360deg); }
+  }
+}
