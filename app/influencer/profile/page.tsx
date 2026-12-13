@@ -14,21 +14,26 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default async function InfluencerProfileSetupPage() {
+export default async function InfluencerProfileSetupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ complete?: string; create?: string; edit?: string }>;
+}) {
+  const { complete, create, edit } = await searchParams;
   const session = await getAuth().api.getSession({ headers: await headers() });
+  if (!session) redirect("/login/influencer");
   if (session?.user.role === "brand") redirect("/brand/dashboard");
-  if (session) {
-    const [profile] = await getDatabase()
-      .select({ id: creatorProfiles.id })
-      .from(creatorProfiles)
-      .where(eq(creatorProfiles.userId, session.user.id))
-      .limit(1);
+  const [profile] = await getDatabase()
+    .select({ id: creatorProfiles.id })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.userId, session.user.id))
+    .limit(1);
 
-    if (!profile) redirect("/register/influencer?complete=profile");
-  }
+  if (profile && (complete === "profile" || edit !== "1")) redirect("/influencer/dashboard");
+  if (!profile && create !== "1") redirect("/influencer/dashboard");
 
   return (
-    <AuthShell backHref="/login" backLabel="Back to account options">
+    <AuthShell backHref="/influencer/dashboard" backLabel="Back to dashboard">
       <InfluencerProfileBuilder />
     </AuthShell>
   );

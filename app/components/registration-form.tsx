@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, Plus, Trash2, Upload } from "lucide-react";
@@ -8,6 +8,10 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
 import type { AccountRole } from "./account-types";
+import {
+  creatorContentCategories,
+  PENDING_CREATOR_OAUTH_DRAFT_KEY,
+} from "./creator-profile-data";
 import AuthShell from "./auth-shell";
 
 const socialPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
@@ -15,18 +19,20 @@ type SocialPlatform = (typeof socialPlatforms)[number];
 
 const socialProfileSchema = z.object({
   platform: z.enum(socialPlatforms),
-  handle: z.string().trim().min(1, "Enter your username or handle."),
+  handle: z.string().trim().min(1, "Enter your social media name or username."),
   url: z.string().url("Enter a valid profile URL."),
 });
 
 const registrationBaseSchema = z.object({
-  name: z.string().trim().min(1, "Enter your name.").max(100, "Name must be 100 characters or fewer."),
+  name: z.string().trim().max(100, "Name must be 100 characters or fewer."),
   username: z.string().trim(),
   company: z.string().trim(),
   email: z.string().trim().email("Enter a valid email address."),
   password: z.string(),
-  location: z.string().trim().min(1, "Enter your location.").max(100, "Location must be 100 characters or fewer."),
+  location: z.string().trim().max(100, "Location must be 100 characters or fewer."),
   category: z.string(),
+  bio: z.string().trim().max(500, "Bio must be 500 characters or fewer."),
+  showContactEmail: z.boolean(),
   industry: z.string(),
   website: z.string().url("Enter a valid website URL.").or(z.literal("")),
   socialProfiles: z.array(socialProfileSchema),
@@ -39,15 +45,27 @@ const registrationBaseSchema = z.object({
 
 function getRegistrationSchema(isInfluencer: boolean, role: AccountRole, isOAuthCompletion: boolean) {
   return registrationBaseSchema.superRefine((values, context) => {
+    if (!values.name) {
+      context.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: isInfluencer ? "Enter your name." : "Enter a username.",
+      });
+    }
+
     if (!isOAuthCompletion && values.password.length < 8) {
       context.addIssue({ code: "custom", path: ["password"], message: "Password must be at least 8 characters." });
     }
 
-    if (!values.terms) {
+    if (!isOAuthCompletion && !values.terms) {
       context.addIssue({ code: "custom", path: ["terms"], message: "Accept the terms to continue." });
     }
 
-    if (isInfluencer) {
+    if ((!isInfluencer || isOAuthCompletion) && !values.location) {
+      context.addIssue({ code: "custom", path: ["location"], message: "Enter your location." });
+    }
+
+    if (isInfluencer && isOAuthCompletion) {
       if (!values.username) {
         context.addIssue({ code: "custom", path: ["username"], message: "Choose your Influ Market username." });
       } else if (values.username.length < 3 || values.username.length > 30) {
@@ -58,22 +76,25 @@ function getRegistrationSchema(isInfluencer: boolean, role: AccountRole, isOAuth
       if (!values.category) {
         context.addIssue({ code: "custom", path: ["category"], message: "Choose your content category." });
       }
+      if (!values.bio) {
+        context.addIssue({ code: "custom", path: ["bio"], message: "Add a short creator bio." });
+      }
       if (values.socialProfiles.length === 0) {
         context.addIssue({ code: "custom", path: ["socialProfiles"], message: "Choose at least one social platform." });
       }
       if (!values.profilePictureSelected) {
         context.addIssue({ code: "custom", path: ["profilePictureSelected"], message: "Choose a profile picture." });
       }
-    } else {
+    } else if (!isInfluencer) {
       if (!values.company) {
         context.addIssue({
           code: "custom",
           path: ["company"],
-          message: role === "brand" ? "Enter your brand or company name." : "Enter your firm or investment name.",
+          message: role === "brand" ? "Enter your brand, agency, or company name." : "Enter your firm or investment name.",
         });
       }
       if (!values.industry) {
-        context.addIssue({ code: "custom", path: ["industry"], message: "Choose your industry." });
+        context.addIssue({ code: "custom", path: ["industry"], message: "Choose your content category." });
       }
     }
   });
@@ -89,11 +110,15 @@ type ProfilePayload =
       location: string;
       contentCategory: string;
       contactEmail: string;
+      bio: string;
+      showContactEmail: boolean;
+      profilePictureDataUrl?: string;
       socialProfiles: z.infer<typeof socialProfileSchema>[];
       videoLinks: string[];
     }
   | {
       role: "brand";
+      username: string;
       companyName: string;
       industry: string;
       location: string;
@@ -104,6 +129,21 @@ type RegistrationFormProps = {
   role: AccountRole;
 };
 
+function readImageAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Selected image did not produce image data."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Selected image could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function RegistrationForm({ role }: RegistrationFormProps) {
   const [notice, setNotice] = useState("");
   const [pendingProfile, setPendingProfile] = useState<ProfilePayload | null>(null);
@@ -112,7 +152,9 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
   const [isOAuthCompletion, setIsOAuthCompletion] = useState(false);
   const [isCheckingOAuthSession, setIsCheckingOAuthSession] = useState(false);
   const [profilePicture, setProfilePicture] = useState<File | null>(null);
+  const [restoredProfilePictureDataUrl, setRestoredProfilePictureDataUrl] = useState<string | null>(null);
   const [profilePreviewUrl, setProfilePreviewUrl] = useState<string | null>(null);
+  const profilePictureInputRef = useRef<HTMLInputElement>(null);
   const isInfluencer = role === "influencer";
   const registrationSchema = useMemo(
     () => getRegistrationSchema(isInfluencer, role, isOAuthCompletion),
@@ -135,6 +177,8 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
       password: "",
       location: "",
       category: "",
+      bio: "",
+      showContactEmail: false,
       industry: "",
       website: "",
       socialProfiles: [],
@@ -154,11 +198,14 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
     remove: removeVideoLink,
   } = useFieldArray({ control, name: "videoLinks" });
   const selectedPlatforms = watch("socialProfiles");
-  const inputClassName =
-    "min-h-11 w-full rounded border border-stone-300 bg-white px-3 text-[11px] text-ink placeholder:text-stone-400 focus:border-[#91aa52] focus:outline-none focus:ring-4 focus:ring-lime/20";
+  const inputClassName = "market-form-control";
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("complete") !== "profile") return;
+    if (isInfluencer) {
+      window.location.replace("/influencer/dashboard");
+      return;
+    }
 
     setIsOAuthCompletion(true);
     setIsCheckingOAuthSession(true);
@@ -169,7 +216,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
           return;
         }
         if (data.user.role !== role) {
-          window.location.replace(data.user.role === "influencer" ? "/influencer/profile" : "/brand/dashboard");
+          window.location.replace(data.user.role === "influencer" ? "/influencer/dashboard" : "/brand/dashboard");
           return;
         }
 
@@ -181,18 +228,18 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
         setNotice("We couldn’t load your Google account details. Please sign in again.");
       })
       .finally(() => setIsCheckingOAuthSession(false));
-  }, [role, setValue]);
+  }, [isInfluencer, role, setValue]);
 
   useEffect(() => {
     if (!profilePicture) {
-      setProfilePreviewUrl(null);
+      setProfilePreviewUrl(restoredProfilePictureDataUrl);
       return;
     }
 
     const objectUrl = URL.createObjectURL(profilePicture);
     setProfilePreviewUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [profilePicture]);
+  }, [profilePicture, restoredProfilePictureDataUrl]);
 
   function togglePlatform(platform: SocialPlatform) {
     const index = selectedPlatforms.findIndex((selected) => selected.platform === platform);
@@ -206,16 +253,34 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
 
   function handleProfilePictureChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null;
-    if (file && !file.type.startsWith("image/")) {
+    if (file && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       event.currentTarget.value = "";
       setProfilePicture(null);
+      setRestoredProfilePictureDataUrl(null);
       setValue("profilePictureSelected", false, { shouldValidate: true });
-      setNotice("Choose an image file for your profile picture.");
+      setNotice("Choose a JPG, PNG, or WebP image for your profile picture.");
+      return;
+    }
+    if (file && file.size > 2_000_000) {
+      event.currentTarget.value = "";
+      setProfilePicture(null);
+      setRestoredProfilePictureDataUrl(null);
+      setValue("profilePictureSelected", false, { shouldValidate: true });
+      setNotice("Choose a profile picture up to 2 MB.");
       return;
     }
 
     setProfilePicture(file);
+    setRestoredProfilePictureDataUrl(null);
     setValue("profilePictureSelected", Boolean(file), { shouldValidate: true });
+    setNotice("");
+  }
+
+  function removeSelectedProfilePicture() {
+    setProfilePicture(null);
+    setRestoredProfilePictureDataUrl(null);
+    setValue("profilePictureSelected", false, { shouldValidate: true });
+    if (profilePictureInputRef.current) profilePictureInputRef.current.value = "";
     setNotice("");
   }
 
@@ -239,8 +304,15 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
         return;
       }
 
+      if (isOAuthCompletion) {
+        try {
+          window.sessionStorage.removeItem(PENDING_CREATOR_OAUTH_DRAFT_KEY);
+        } catch (error) {
+          console.error("Could not clear the completed Google sign-up draft.", error);
+        }
+      }
       setPendingProfile(null);
-      window.location.assign(isInfluencer ? "/influencer/profile" : "/brand/dashboard");
+      window.location.assign(isInfluencer ? "/influencer/dashboard" : "/brand/dashboard");
     } catch (error) {
       console.error("Profile save request failed.", error);
       setNotice("Your account was created, but the profile could not be saved. Check your connection and retry.");
@@ -253,16 +325,28 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
     setNotice("");
 
     try {
+      const profilePictureDataUrl = isInfluencer
+        ? profilePicture
+          ? await readImageAsDataUrl(profilePicture)
+          : restoredProfilePictureDataUrl ?? undefined
+        : undefined;
+
       if (!isOAuthCompletion) {
         const { error: signUpError } = await authClient.signUp.email({
           name: values.name,
           email: values.email,
           password: values.password,
           role,
+          termsAccepted: values.terms,
         });
 
         if (signUpError) {
           setNotice(signUpError.message || "Unable to create your account. Please check your details and try again.");
+          return;
+        }
+
+        if (isInfluencer) {
+          window.location.assign("/influencer/dashboard");
           return;
         }
       }
@@ -275,11 +359,15 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
             location: values.location,
             contentCategory: values.category,
             contactEmail: values.email,
+            bio: values.bio,
+            showContactEmail: values.showContactEmail,
+            ...(profilePictureDataUrl ? { profilePictureDataUrl } : {}),
             socialProfiles: values.socialProfiles,
             videoLinks: values.videoLinks.map(({ url }) => url).filter(Boolean),
           } satisfies ProfilePayload)
         : ({
             role,
+            username: values.name,
             companyName: values.company,
             industry: values.industry,
             location: values.location,
@@ -295,20 +383,20 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
 
   async function signUpWithGoogle() {
     setNotice("");
-    if (!watch("terms")) {
-      setNotice("Accept the terms before continuing with Google.");
-      return;
-    }
-
     setIsOAuthSubmitting(true);
     try {
       const { error } = await authClient.signIn.social({
         provider: "google",
-        callbackURL: isInfluencer ? "/influencer/profile" : "/brand/dashboard",
-        newUserCallbackURL: `/register/${role}?complete=profile`,
+        callbackURL: isInfluencer ? "/influencer/dashboard" : "/brand/dashboard",
+        newUserCallbackURL: isInfluencer
+          ? "/influencer/dashboard"
+          : "/register/brand?complete=profile",
         errorCallbackURL: `/register/${role}`,
         requestSignUp: true,
-        additionalData: { role },
+        additionalData: {
+          role,
+          ...(watch("terms") ? { termsAccepted: true } : {}),
+        },
       });
 
       if (error) {
@@ -334,7 +422,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
     <AuthShell backHref="/login" backLabel="Choose another account type">
       <section className="mx-auto w-full max-w-[780px]" aria-labelledby="registration-title">
         <header className="mx-auto mb-6 max-w-[675px] text-center">
-          <span className="text-[9px] font-bold tracking-[1.8px] text-green-800">
+          <span className="inline-flex rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
             {isOAuthCompletion
               ? isInfluencer ? "COMPLETE YOUR CREATOR PROFILE" : "COMPLETE YOUR HIRING PROFILE"
               : isInfluencer ? "CREATOR REGISTRATION" : "BRAND & HIRING REGISTRATION"}
@@ -343,40 +431,42 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
             {isOAuthCompletion
               ? "A few more details and your account will be ready."
               : isInfluencer
-                ? "Make room for your next big thing."
+                ? "Create your creator account."
                 : "Meet the creators behind your next big thing."}
           </h1>
           <p className="mx-auto max-w-[470px] text-[12px] leading-7 text-stone-500">
             {isOAuthCompletion
               ? "Your Google account is connected. Complete these profile details to continue."
               : isInfluencer
-                ? "Build your profile and help the right brands discover what makes you different."
-                : "Tell us about your brand, agency, or hiring team and find creators who can bring your ideas to life."}
+                ? "Sign up or continue with Google, then create your public profile from your dashboard."
+                : "Tell us about your brand, agency, or company and find creators who can bring your ideas to life."}
           </p>
         </header>
 
         {isOAuthCompletion && (
-          <p className="mb-4 rounded border border-lime-strong bg-lime/15 px-4 py-3 text-[10px] leading-5 text-green-950" role="status">
-            Signed in with Google. Your name and email are filled from your Google account; you can update your name before continuing.
+          <p className="mb-4 rounded-xl border border-lime-strong bg-lime/15 px-4 py-3 text-[10px] leading-5 text-green-950" role="status">
+            {isInfluencer
+              ? "Signed in with Google. Your name and email are already filled in; complete the remaining profile details."
+              : "Signed in with Google. Your username and email are filled in; update your username if needed, then complete the remaining profile details."}
           </p>
         )}
 
-        <form className="rounded-md border border-stone-200 bg-white p-5 shadow-[0_14px_40px_rgba(38,42,32,.04)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit)}>
-          <fieldset className="grid gap-4 border-0 p-0 sm:grid-cols-2">
+        <form className="rounded-2xl border border-[#dce5d2] bg-white p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit)}>
+          <fieldset className="grid gap-4 rounded-xl border border-[#e3e8dc] bg-[#f8faf5] p-4 sm:grid-cols-2 sm:p-5">
             <legend className="sr-only">Account details</legend>
             <div className="flex flex-col gap-2">
-              <label className="text-[10px] font-bold text-stone-700" htmlFor="full-name">{isInfluencer ? "Your name" : "Contact name"}</label>
-              <input className={inputClassName} id="full-name" autoComplete="name" placeholder="e.g. Alex Morgan" aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? "full-name-error" : undefined} {...register("name")} />
+              <label className="text-[10px] font-bold text-stone-700" htmlFor="full-name">{isInfluencer ? "Your name" : "Username"}</label>
+              <input className={inputClassName} id="full-name" autoComplete={isInfluencer ? "name" : "username"} placeholder={isInfluencer ? "e.g. Alex Morgan" : "Choose a username"} aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? "full-name-error" : undefined} {...register("name")} />
               {errors.name && <span className="text-[9px] text-red-700" id="full-name-error">{errors.name.message}</span>}
             </div>
             {!isInfluencer && (
               <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold text-stone-700" htmlFor="company-name">Brand, agency, or hiring team</label>
+                <label className="text-[10px] font-bold text-stone-700" htmlFor="company-name">Brand, agency, or company name</label>
                 <input className={inputClassName} id="company-name" autoComplete="organization" placeholder="e.g. Sunday Studio" aria-invalid={Boolean(errors.company)} aria-describedby={errors.company ? "company-name-error" : undefined} {...register("company")} />
                 {errors.company && <span className="text-[9px] text-red-700" id="company-name-error">{errors.company.message}</span>}
               </div>
             )}
-            {isInfluencer && (
+            {isInfluencer && isOAuthCompletion && (
               <div className="flex flex-col gap-2">
                 <label className="text-[10px] font-bold text-stone-700" htmlFor="creator-username">Username</label>
                 <input className={inputClassName} id="creator-username" placeholder="Choose your Influ Market username" aria-invalid={Boolean(errors.username)} aria-describedby={errors.username ? "creator-username-error" : undefined} {...register("username")} />
@@ -388,23 +478,24 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
               <input className={inputClassName} id="email" type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? "email-error" : undefined} {...register("email")} />
               {errors.email && <span className="text-[9px] text-red-700" id="email-error">{errors.email.message}</span>}
             </div>}
+            {isOAuthCompletion && (
+              <div className="flex flex-col gap-2">
+                <label className="text-[10px] font-bold text-stone-700" htmlFor="google-account-email">Google account email</label>
+                <input className={inputClassName} id="google-account-email" type="email" autoComplete="email" readOnly {...register("email")} />
+              </div>
+            )}
             {!isOAuthCompletion && <div className="flex flex-col gap-2">
               <label className="text-[10px] font-bold text-stone-700" htmlFor="password">Create a password</label>
               <input className={inputClassName} id="password" type="password" autoComplete="new-password" placeholder="At least 8 characters" aria-invalid={Boolean(errors.password)} aria-describedby={errors.password ? "password-error" : undefined} {...register("password")} />
               {errors.password && <span className="text-[9px] text-red-700" id="password-error">{errors.password.message}</span>}
             </div>}
-            {isInfluencer ? (
+            {isInfluencer ? (isOAuthCompletion ? (
               <>
                 <div className="flex flex-col gap-2">
                   <label className="text-[10px] font-bold text-stone-700" htmlFor="category">Main content category</label>
                   <select className={inputClassName} id="category" aria-invalid={Boolean(errors.category)} aria-describedby={errors.category ? "category-error" : undefined} {...register("category")}>
                     <option value="">Choose your content category</option>
-                    <option>Beauty & fashion</option>
-                    <option>Food & lifestyle</option>
-                    <option>Fitness & wellness</option>
-                    <option>Travel</option>
-                    <option>Technology</option>
-                    <option>Other</option>
+                    {creatorContentCategories.map((category) => <option key={category}>{category}</option>)}
                   </select>
                   {errors.category && <span className="text-[9px] text-red-700" id="category-error">{errors.category.message}</span>}
                 </div>
@@ -413,21 +504,25 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                   <input className={inputClassName} id="location" autoComplete="address-level2" placeholder="City, country" aria-invalid={Boolean(errors.location)} aria-describedby={errors.location ? "location-error" : undefined} {...register("location")} />
                   {errors.location && <span className="text-[9px] text-red-700" id="location-error">{errors.location.message}</span>}
                 </div>
+                <div className="flex flex-col gap-2 sm:col-span-2">
+                  <label className="text-[10px] font-bold text-stone-700" htmlFor="creator-bio">Creator bio</label>
+                  <textarea className={`${inputClassName} min-h-24 resize-y py-3`} id="creator-bio" maxLength={500} placeholder="Tell brands what you create and what makes your community special." aria-invalid={Boolean(errors.bio)} aria-describedby={errors.bio ? "creator-bio-error" : undefined} {...register("bio")} />
+                  {errors.bio && <span className="text-[9px] text-red-700" id="creator-bio-error">{errors.bio.message}</span>}
+                </div>
+                <label className="flex items-start gap-2.5 text-[10px] leading-5 text-stone-500 sm:col-span-2">
+                  <input className="market-form-checkbox mt-1" type="checkbox" {...register("showContactEmail")} />
+                  <span>Show my account email as the collaboration contact on my public profile.</span>
+                </label>
               </>
-            ) : (
+            ) : null) : (
               <>
                 <div className="flex flex-col gap-2">
-                  <label className="text-[10px] font-bold text-stone-700" htmlFor="industry">Industry</label>
-                  <select className={inputClassName} id="industry" aria-invalid={Boolean(errors.industry)} aria-describedby={errors.industry ? "industry-error" : undefined} {...register("industry")}>
-                    <option value="">Select your industry</option>
-                    <option>Beauty & fashion</option>
-                    <option>Food & beverage</option>
-                    <option>Health & wellness</option>
-                    <option>Travel & hospitality</option>
-                    <option>Technology</option>
-                    <option>Other</option>
+                  <label className="text-[10px] font-bold text-stone-700" htmlFor="content-category">Content category</label>
+                  <select className={inputClassName} id="content-category" aria-invalid={Boolean(errors.industry)} aria-describedby={errors.industry ? "content-category-error" : undefined} {...register("industry")}>
+                    <option value="">Choose your content category</option>
+                    {creatorContentCategories.map((category) => <option key={category}>{category}</option>)}
                   </select>
-                  {errors.industry && <span className="text-[9px] text-red-700" id="industry-error">{errors.industry.message}</span>}
+                  {errors.industry && <span className="text-[9px] text-red-700" id="content-category-error">{errors.industry.message}</span>}
                 </div>
                 <div className="flex flex-col gap-2">
                   <label className="text-[10px] font-bold text-stone-700" htmlFor="location">Location</label>
@@ -445,7 +540,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
             )}
           </fieldset>
 
-          {isInfluencer && (
+          {isInfluencer && isOAuthCompletion && (
             <div className="mt-6 space-y-6">
               <fieldset className="border-0 p-0" aria-describedby="platform-help">
                 <legend className="text-[11px] font-bold text-stone-700">Platforms you use</legend>
@@ -455,7 +550,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                     const isSelected = selectedPlatforms.some((selected) => selected.platform === platform);
                     return (
                       <label key={platform} className={`flex min-h-[46px] cursor-pointer items-center gap-2 rounded border px-3 text-[10px] font-semibold transition ${isSelected ? "border-green-700 bg-lime/20 text-green-950" : "border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-400"}`}>
-                        <input className="accent-green-800" type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
+                        <input className="market-form-checkbox" type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
                         {platform}
                       </label>
                     );
@@ -471,12 +566,12 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                     <fieldset key={field.id} className="grid gap-3 rounded border border-stone-200 bg-stone-50 p-4 sm:grid-cols-2">
                       <legend className="px-1 text-[10px] font-bold text-stone-700">{field.platform}</legend>
                       <div className="flex flex-col gap-2">
-                        <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-handle`}>Username / handle</label>
-                        <input className={inputClassName} id={`social-${index}-handle`} placeholder="@yourhandle" aria-invalid={Boolean(errors.socialProfiles?.[index]?.handle)} {...register(`socialProfiles.${index}.handle`)} />
+                        <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-handle`}>{field.platform} name or username</label>
+                        <input className={inputClassName} id={`social-${index}-handle`} placeholder="@yourname" aria-invalid={Boolean(errors.socialProfiles?.[index]?.handle)} {...register(`socialProfiles.${index}.handle`)} />
                         {errors.socialProfiles?.[index]?.handle && <span className="text-[9px] text-red-700">{errors.socialProfiles[index]?.handle?.message}</span>}
                       </div>
                       <div className="flex flex-col gap-2">
-                        <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-url`}>Profile link</label>
+                        <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-url`}>{field.platform} profile link</label>
                         <input className={inputClassName} id={`social-${index}-url`} type="url" placeholder="https://" aria-invalid={Boolean(errors.socialProfiles?.[index]?.url)} {...register(`socialProfiles.${index}.url`)} />
                         {errors.socialProfiles?.[index]?.url && <span className="text-[9px] text-red-700">{errors.socialProfiles[index]?.url?.message}</span>}
                       </div>
@@ -494,10 +589,15 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                     ) : (
                       <span className="grid size-16 shrink-0 place-items-center rounded-full bg-lime/20 text-green-900"><Upload size={19} aria-hidden="true" /></span>
                     )}
-                    <input className="min-w-0 text-[10px] text-stone-600 file:mr-2 file:rounded-sm file:border-0 file:bg-ink file:px-3 file:py-2 file:text-[9px] file:font-semibold file:text-white" id="profile-picture" type="file" accept="image/*" onChange={handleProfilePictureChange} />
+                    <input ref={profilePictureInputRef} className="market-file-control" id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleProfilePictureChange} />
                   </div>
+                  {profilePreviewUrl && (
+                    <button className="self-start text-[9px] font-semibold text-red-700 hover:underline" type="button" onClick={removeSelectedProfilePicture}>
+                      Remove selected photo
+                    </button>
+                  )}
                   <input type="hidden" {...register("profilePictureSelected")} />
-                  <p className="text-[9px] text-stone-500">Choose an image for your public creator profile.</p>
+                  <p className="text-[9px] text-stone-500">JPG, PNG, or WebP up to 2 MB. This photo appears on your public profile.</p>
                   {errors.profilePictureSelected && <span className="text-[9px] text-red-700">{errors.profilePictureSelected.message}</span>}
                 </div>
 
@@ -527,13 +627,17 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
             </div>
           )}
 
-          <label className="mt-4 flex items-start gap-2.5 text-[10px] leading-5 text-stone-500">
-            <input className="mt-1 accent-green-800" type="checkbox" {...register("terms")} />
-            <span>I agree to the Influ Market terms and understand my account and profile details will be saved.</span>
-          </label>
-          {errors.terms && <p className="mt-1 text-[9px] text-red-700">{errors.terms.message}</p>}
+          {!isOAuthCompletion && (
+            <>
+              <label className="mt-4 flex items-start gap-2.5 text-[10px] leading-5 text-stone-500">
+                <input className="market-form-checkbox mt-1" type="checkbox" {...register("terms")} />
+                <span>I agree to the Influ Market terms and understand my account and profile details will be saved.</span>
+              </label>
+              {errors.terms && <p className="mt-1 text-[9px] text-red-700">{errors.terms.message}</p>}
+            </>
+          )}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
-            <button className="inline-flex min-h-[45px] items-center justify-center gap-2 rounded-sm bg-ink px-5 text-xs font-bold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSubmitting || isSavingProfile}>
+            <button className="inline-flex min-h-[45px] items-center justify-center gap-2 rounded-md bg-[#14231a] px-5 text-xs font-bold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSubmitting || isSavingProfile}>
               {isSubmitting || isSavingProfile
                 ? "Saving profile..."
                 : isOAuthCompletion
@@ -557,7 +661,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                 <span className="h-px flex-1 bg-stone-200" />
               </div>
               <button
-                className="mt-5 flex min-h-[45px] w-full items-center justify-center gap-3 rounded-sm border border-stone-300 bg-white px-4 text-[11px] font-bold text-ink transition hover:border-stone-500 disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg border border-stone-300 bg-white px-4 text-[11px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f8faf5] disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
                 disabled={isOAuthSubmitting}
                 onClick={() => void signUpWithGoogle()}

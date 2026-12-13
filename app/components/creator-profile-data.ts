@@ -1,19 +1,35 @@
 export const CREATOR_PROFILE_STORAGE_KEY = "influ-market.creator-profile";
-export const DEMO_CREATOR_USERNAME = "maya-chen";
-export const DEMO_CREATOR_IMAGE =
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=960&q=90";
+export const PENDING_CREATOR_OAUTH_DRAFT_KEY = "influ-market.pending-creator-oauth-draft";
 
 export const creatorPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
 
 export type CreatorPlatform = (typeof creatorPlatforms)[number];
 
+export const creatorContentCategories = [
+  "Art & design",
+  "Automotive",
+  "Beauty & fashion",
+  "Business & entrepreneurship",
+  "Education",
+  "Entertainment",
+  "Fitness & wellness",
+  "Food & lifestyle",
+  "Gaming",
+  "Home & DIY",
+  "Music",
+  "Parenting & family",
+  "Pets",
+  "Personal finance",
+  "Photography",
+  "Science & technology",
+  "Sports",
+  "Travel",
+  "Other",
+] as const;
+
 export type CreatorSocialAccount = {
   platform: CreatorPlatform;
   handle: string;
-  followers: string;
-  engagement: string;
-  averageViews: string;
-  averageLikes: string;
   profileUrl: string;
 };
 
@@ -27,37 +43,7 @@ export type CreatorProfile = {
   contentCategory: string;
   profilePicture: string;
   socialAccounts: CreatorSocialAccount[];
-};
-
-export const demoCreatorProfile: CreatorProfile = {
-  displayName: "Maya Chen",
-  username: DEMO_CREATOR_USERNAME,
-  location: "Los Angeles, CA",
-  contactEmail: "maya.chen@example.com",
-  showContactEmail: true,
-  bio: "Making everyday wellness feel a little more joyful. I share thoughtful routines, nourishing recipes, and honest conversations about finding balance — with a community that believes small steps add up.",
-  contentCategory: "Wellness & lifestyle",
-  profilePicture: DEMO_CREATOR_IMAGE,
-  socialAccounts: [
-    {
-      platform: "Instagram",
-      handle: "@mayachen",
-      followers: "84.2K",
-      engagement: "4.8%",
-      averageViews: "32K",
-      averageLikes: "4.1K",
-      profileUrl: "https://www.instagram.com/",
-    },
-    {
-      platform: "YouTube",
-      handle: "@mayachencreates",
-      followers: "26.5K",
-      engagement: "6.2%",
-      averageViews: "18K",
-      averageLikes: "1.7K",
-      profileUrl: "https://www.youtube.com/",
-    },
-  ],
+  videoLinks?: string[];
 };
 
 export function isCreatorProfile(value: unknown): value is CreatorProfile {
@@ -80,14 +66,11 @@ export function isCreatorProfile(value: unknown): value is CreatorProfile {
   return profile.socialAccounts.every((account: unknown) => {
     if (typeof account !== "object" || account === null) return false;
     const socialAccount = account as Record<string, unknown>;
+    if (socialAccount.handle === undefined) socialAccount.handle = "";
     return (
       typeof socialAccount.platform === "string" &&
       creatorPlatforms.includes(socialAccount.platform as CreatorPlatform) &&
       typeof socialAccount.handle === "string" &&
-      typeof socialAccount.followers === "string" &&
-      typeof socialAccount.engagement === "string" &&
-      typeof socialAccount.averageViews === "string" &&
-      typeof socialAccount.averageLikes === "string" &&
       typeof socialAccount.profileUrl === "string"
     );
   });

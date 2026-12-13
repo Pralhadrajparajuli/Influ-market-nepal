@@ -58,6 +58,12 @@ function createAuth() {
           defaultValue: "influencer",
           input: true,
         },
+        termsAccepted: {
+          type: "boolean",
+          required: false,
+          defaultValue: false,
+          input: true,
+        },
       },
     },
   });

@@ -25,7 +25,9 @@ export async function generateMetadata({ params }: RegistrationPageProps): Promi
   };
 }
 
-export default async function RegistrationPage({ params }: RegistrationPageProps) {
+export default async function RegistrationPage({
+  params,
+}: RegistrationPageProps) {
   const { role } = await params;
   if (!isAccountRole(role)) notFound();
   return <RegistrationForm role={role} />;

@@ -1,28 +1,49 @@
+import { and, eq, notInArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, creatorProfiles, socialAccounts } from "@/lib/db/schema";
+import { brandProfiles, creatorProfiles, socialAccounts, user } from "@/lib/db/schema";
 
 const socialPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
 
+function formatSocialPlatform(platform: string) {
+  const platformNames: Record<string, string> = {
+    youtube: "YouTube",
+    facebook: "Facebook",
+    instagram: "Instagram",
+    tiktok: "TikTok",
+  };
+  return platformNames[platform.toLowerCase()] ?? platform;
+}
+
 const creatorProfileSchema = z.object({
   role: z.literal("influencer"),
-  username: z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9_]+$/),
+  username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9_-]+$/),
   displayName: z.string().trim().min(1).max(100),
   location: z.string().trim().min(1).max(100),
   contentCategory: z.string().trim().min(1).max(100),
+  bio: z.string().trim().max(500).optional(),
   contactEmail: z.string().trim().email(),
+  showContactEmail: z.boolean().optional(),
+  termsAccepted: z.boolean().optional(),
+  profilePictureDataUrl: z.string()
+    .max(2_800_000)
+    .regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
+  removeProfilePicture: z.boolean().optional(),
   socialProfiles: z.array(z.object({
     platform: z.enum(socialPlatforms),
-    handle: z.string().trim().min(1).max(100),
+    handle: z.string().trim().max(100).optional(),
     url: z.string().url(),
+    metrics: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).optional(),
   })).min(1),
-  videoLinks: z.array(z.string().url()).max(20),
+  videoLinks: z.array(z.string().url()).max(20).optional(),
 });
 
 const brandProfileSchema = z.object({
   role: z.literal("brand"),
+  username: z.string().trim().min(1).max(100),
   companyName: z.string().trim().min(1).max(150),
   industry: z.string().trim().min(1).max(100),
   location: z.string().trim().min(1).max(100),
@@ -33,6 +54,70 @@ const profileSchema = z.discriminatedUnion("role", [creatorProfileSchema, brandP
 
 function isDuplicateKeyError(error: unknown) {
   return error instanceof Error && /duplicate key|unique constraint/i.test(error.message);
+}
+
+export async function GET(request: Request) {
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  if (!session) {
+    return NextResponse.json({ error: "Sign in to view your saved profile." }, { status: 401 });
+  }
+
+  const db = getDatabase();
+  if (session.user.role === "influencer") {
+    const [profile] = await db
+      .select({
+        id: creatorProfiles.id,
+        displayName: creatorProfiles.displayName,
+        username: creatorProfiles.username,
+        location: creatorProfiles.location,
+        contactEmail: creatorProfiles.contactEmail,
+        showContactEmail: creatorProfiles.showContactEmail,
+        termsAccepted: creatorProfiles.termsAccepted,
+        bio: creatorProfiles.bio,
+        contentCategory: creatorProfiles.contentCategory,
+        profileImageData: creatorProfiles.profileImageData,
+        videoLinks: creatorProfiles.videoLinks,
+      })
+      .from(creatorProfiles)
+      .where(eq(creatorProfiles.userId, session.user.id))
+      .limit(1);
+
+    if (!profile) {
+      return NextResponse.json({ error: "Your creator profile has not been saved yet." }, { status: 404 });
+    }
+
+    const accounts = await db
+      .select({
+        platform: socialAccounts.platform,
+        handle: socialAccounts.handle,
+        profileUrl: socialAccounts.profileUrl,
+      })
+      .from(socialAccounts)
+      .where(eq(socialAccounts.creatorProfileId, profile.id));
+
+    return NextResponse.json({
+      profile: {
+        displayName: profile.displayName,
+        username: profile.username,
+        location: profile.location,
+        contactEmail: profile.contactEmail,
+        showContactEmail: profile.showContactEmail,
+        termsAccepted: profile.termsAccepted,
+        bio: profile.bio,
+        contentCategory: profile.contentCategory,
+        profilePicture: profile.profileImageData
+          ? `/api/creators/${encodeURIComponent(profile.username)}/image`
+          : "",
+        videoLinks: profile.videoLinks,
+        socialAccounts: accounts.map((account) => ({
+          ...account,
+          platform: formatSocialPlatform(account.platform),
+        })),
+      },
+    });
+  }
+
+  return NextResponse.json({ error: "Only creator accounts can edit this profile." }, { status: 403 });
 }
 
 export async function POST(request: Request) {
@@ -60,14 +145,27 @@ export async function POST(request: Request) {
     const db = getDatabase();
     if (parsed.data.role === "influencer") {
       const profile = parsed.data;
+      const [existingProfile] = await db
+        .select({ id: creatorProfiles.id })
+        .from(creatorProfiles)
+        .where(eq(creatorProfiles.userId, session.user.id))
+        .limit(1);
+      if (!existingProfile && profile.termsAccepted !== true) {
+        return NextResponse.json({ error: "Accept the terms before creating your public profile." }, { status: 400 });
+      }
+
       const [savedProfile] = await db.insert(creatorProfiles).values({
         userId: session.user.id,
         username: profile.username,
         displayName: profile.displayName,
         location: profile.location,
         contentCategory: profile.contentCategory,
+        bio: profile.bio ?? "",
         contactEmail: profile.contactEmail,
-        videoLinks: profile.videoLinks,
+        showContactEmail: profile.showContactEmail ?? false,
+        termsAccepted: profile.termsAccepted ?? false,
+        profileImageData: profile.removeProfilePicture ? null : profile.profilePictureDataUrl ?? null,
+        videoLinks: profile.videoLinks ?? [],
       }).onConflictDoUpdate({
         target: creatorProfiles.userId,
         set: {
@@ -75,8 +173,16 @@ export async function POST(request: Request) {
           displayName: profile.displayName,
           location: profile.location,
           contentCategory: profile.contentCategory,
+          bio: profile.bio ?? "",
           contactEmail: profile.contactEmail,
-          videoLinks: profile.videoLinks,
+          showContactEmail: profile.showContactEmail ?? false,
+          ...(profile.termsAccepted ? { termsAccepted: true } : {}),
+          ...(profile.removeProfilePicture
+            ? { profileImageData: null }
+            : profile.profilePictureDataUrl === undefined
+              ? {}
+              : { profileImageData: profile.profilePictureDataUrl }),
+          ...(profile.videoLinks === undefined ? {} : { videoLinks: profile.videoLinks }),
           updatedAt: new Date(),
         },
       }).returning({ id: creatorProfiles.id });
@@ -85,17 +191,25 @@ export async function POST(request: Request) {
         throw new Error("Creator profile save did not return a profile ID.");
       }
 
+      const platforms = profile.socialProfiles.map((socialProfile) => socialProfile.platform.toLowerCase());
+      await db.delete(socialAccounts).where(and(
+        eq(socialAccounts.creatorProfileId, savedProfile.id),
+        notInArray(socialAccounts.platform, platforms),
+      ));
+
       const socialStatements = profile.socialProfiles.map((socialProfile) =>
         db.insert(socialAccounts).values({
           creatorProfileId: savedProfile.id,
           platform: socialProfile.platform.toLowerCase(),
-          handle: socialProfile.handle,
+          handle: socialProfile.handle ?? "",
           profileUrl: socialProfile.url,
+          metrics: socialProfile.metrics ?? {},
         }).onConflictDoUpdate({
           target: [socialAccounts.creatorProfileId, socialAccounts.platform],
           set: {
-            handle: socialProfile.handle,
+            handle: socialProfile.handle ?? "",
             profileUrl: socialProfile.url,
+            metrics: socialProfile.metrics ?? {},
             updatedAt: new Date(),
           },
         }),
@@ -119,6 +233,9 @@ export async function POST(request: Request) {
           updatedAt: new Date(),
         },
       });
+      await db.update(user)
+        .set({ name: profile.username, updatedAt: new Date() })
+        .where(eq(user.id, session.user.id));
     }
 
     return NextResponse.json({ success: true }, { status: 201 });

@@ -37,3 +37,85 @@
     to { transform: rotate(360deg); }
   }
 }
+
+@layer components {
+  .market-form-control {
+    display: block;
+    min-height: 48px;
+    width: 100%;
+    border: 1px solid #d8dfd1;
+    border-radius: 0.75rem;
+    background-color: #fbfcf8;
+    padding: 0.75rem 0.875rem;
+    color: var(--color-ink);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .market-form-control::placeholder {
+    color: #a8a8a0;
+  }
+
+  .market-form-control:hover:not(:disabled):not([readonly]) {
+    border-color: #bdc9b4;
+  }
+
+  .market-form-control:focus-visible {
+    border-color: #66824a;
+    outline: none;
+    background-color: #fff;
+    box-shadow: 0 0 0 4px rgb(216 251 94 / 24%);
+  }
+
+  .market-form-control[aria-invalid="true"] {
+    border-color: #dc8881;
+  }
+
+  .market-form-control[aria-invalid="true"]:focus-visible {
+    box-shadow: 0 0 0 4px rgb(220 136 129 / 18%);
+  }
+
+  .market-form-control:disabled,
+  .market-form-control[readonly] {
+    cursor: not-allowed;
+    background-color: #f1f2ed;
+    color: #77786f;
+  }
+
+  .market-form-checkbox {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 auto;
+    accent-color: #24553a;
+    cursor: pointer;
+  }
+
+  .market-form-checkbox:focus-visible {
+    outline: 2px solid #66824a;
+    outline-offset: 3px;
+  }
+
+  .market-file-control {
+    min-width: 0;
+    color: #5f625b;
+    font-size: 0.75rem;
+  }
+
+  .market-file-control::file-selector-button {
+    margin-right: 0.625rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background-color: #193322;
+    padding: 0.625rem 0.875rem;
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+  }
+
+  .market-file-control::file-selector-button:hover {
+    background-color: #28523a;
+  }
+}

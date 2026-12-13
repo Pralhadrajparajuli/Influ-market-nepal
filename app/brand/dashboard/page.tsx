@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { MapPin } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
+import ConversationInbox from "../../components/conversation-inbox";
 import CreatorMarketplace from "../../components/creator-marketplace";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
@@ -15,10 +16,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function BrandDashboardPage() {
+export default async function BrandDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ conversationId?: string }>;
+}) {
+  const { conversationId } = await searchParams;
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login/brand");
-  if (session.user.role !== "brand") redirect("/influencer/profile");
+  if (session.user.role !== "brand") redirect("/influencer/dashboard");
 
   const [profile] = await getDatabase()
     .select()
@@ -31,45 +37,54 @@ export default async function BrandDashboardPage() {
   return (
     <AuthShell backHref="/" backLabel="Marketplace home">
       <section className="mx-auto w-full max-w-[1160px]" aria-labelledby="brand-dashboard-title">
-        <div className="rounded-md border border-stone-200 bg-white p-6 shadow-[0_14px_40px_rgba(38,42,32,.04)] sm:p-9">
-          <span className="text-[9px] font-bold tracking-[1.8px] text-green-800">
-            BRAND & HIRING SPACE
-          </span>
-          <h1 id="brand-dashboard-title" className="mb-3 mt-3 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-ink">
-            Welcome, {profile?.companyName ?? session.user.name}.
-          </h1>
-          <p className="max-w-[540px] text-[12px] leading-7 text-stone-500">
-            Your brand account is ready. Your profile details are saved to Influ Market.
-          </p>
+        <div className="relative overflow-hidden rounded-xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-6 shadow-[0_24px_70px_rgba(20,35,26,.22)] sm:p-9">
+          <div className="pointer-events-none absolute -right-20 -top-24 size-80 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
+          <div className="pointer-events-none absolute -bottom-28 right-[28%] size-56 rounded-full bg-[#9c7aa8]/15 blur-3xl" aria-hidden="true" />
+          <div className="relative">
+            <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
+              BRAND & HIRING SPACE
+            </span>
+            <h1 id="brand-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
+              Welcome, {profile?.companyName ?? session.user.name}.
+            </h1>
+            <p className="max-w-[540px] text-[12px] leading-7 text-white/65">
+              Your brand account is ready. Your profile details are saved to Influ Market.
+            </p>
 
-          {profile ? (
-            <dl className="mt-7 grid gap-4 rounded border border-stone-200 bg-stone-50 p-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-[9px] font-bold tracking-wide text-stone-500">INDUSTRY</dt>
-                <dd className="mt-1 text-[12px] font-semibold text-ink">{profile.industry}</dd>
-              </div>
-              <div>
-                <dt className="text-[9px] font-bold tracking-wide text-stone-500">LOCATION</dt>
-                <dd className="mt-1 flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-                  <MapPin size={13} aria-hidden="true" /> {profile.location}
-                </dd>
-              </div>
-              {profile.website && (
-                <div className="sm:col-span-2">
-                  <dt className="text-[9px] font-bold tracking-wide text-stone-500">WEBSITE</dt>
-                  <dd className="mt-1">
-                    <a className="text-[12px] font-semibold text-green-900 underline underline-offset-4" href={profile.website} target="_blank" rel="noreferrer">
-                      {profile.website}
-                    </a>
+            {profile ? (
+              <dl className="mt-7 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
+                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">USERNAME</dt>
+                  <dd className="mt-2 text-[13px] font-semibold text-white">{session.user.name}</dd>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
+                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">CONTENT CATEGORY</dt>
+                  <dd className="mt-2 text-[13px] font-semibold text-white">{profile.industry}</dd>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
+                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">LOCATION</dt>
+                  <dd className="mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-white">
+                    <MapPin size={13} aria-hidden="true" /> {profile.location}
                   </dd>
                 </div>
-              )}
-            </dl>
-          ) : null}
+                {profile.website && (
+                  <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm sm:col-span-3">
+                    <dt className="text-[9px] font-bold tracking-wide text-lime/80">WEBSITE</dt>
+                    <dd className="mt-2">
+                      <a className="text-[12px] font-semibold text-lime underline underline-offset-4" href={profile.website} target="_blank" rel="noreferrer">
+                        {profile.website}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            ) : null}
+          </div>
 
         </div>
 
         <CreatorMarketplace />
+        <ConversationInbox viewerUserId={session.user.id} viewerRole="brand" initialConversationId={conversationId} />
       </section>
     </AuthShell>
   );

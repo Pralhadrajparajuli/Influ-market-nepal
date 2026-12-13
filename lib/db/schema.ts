@@ -20,6 +20,7 @@ export const user = pgTable("user", {
   emailVerified: boolean("emailVerified").notNull().default(false),
   image: text("image"),
   role: text("role").notNull().default("influencer"),
+  termsAccepted: boolean("termsAccepted").notNull().default(false),
   createdAt: timestampColumn("createdAt").notNull().defaultNow(),
   updatedAt: timestampColumn("updatedAt").notNull().defaultNow(),
 });
@@ -85,7 +86,9 @@ export const creatorProfiles = pgTable(
     contactEmail: text("contact_email").notNull(),
     showContactEmail: boolean("show_contact_email").notNull().default(false),
     profileImageKey: text("profile_image_key"),
+    profileImageData: text("profile_image_data"),
     videoLinks: jsonb("video_links").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    termsAccepted: boolean("terms_accepted").notNull().default(false),
     createdAt: timestampColumn("created_at").notNull().defaultNow(),
     updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
   },
@@ -99,6 +102,7 @@ export const brandProfiles = pgTable("brand_profiles", {
   industry: text("industry").notNull(),
   location: text("location").notNull(),
   website: text("website"),
+  creatorAccessEnabled: boolean("creator_access_enabled").notNull().default(false),
   createdAt: timestampColumn("created_at").notNull().defaultNow(),
   updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
 });
