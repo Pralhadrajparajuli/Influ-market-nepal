@@ -8,6 +8,7 @@ import CreatorPublicProfile from "../../components/creator-public-profile";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { creatorProfiles, socialAccounts } from "@/lib/db/schema";
+import { parseSocialMetrics } from "@/lib/social-metrics";
 
 export const dynamicParams = true;
 
@@ -66,6 +67,7 @@ export default async function InfluencerPublicProfilePage({
         platform: socialAccounts.platform,
         handle: socialAccounts.handle,
         profileUrl: socialAccounts.profileUrl,
+        metrics: socialAccounts.metrics,
       })
       .from(socialAccounts)
       .where(eq(socialAccounts.creatorProfileId, profile.id));
@@ -86,6 +88,7 @@ export default async function InfluencerPublicProfilePage({
         platform: formatSocialPlatform(account.platform),
         handle: account.handle,
         profileUrl: account.profileUrl,
+        metrics: parseSocialMetrics(account.metrics),
       })),
     };
   }

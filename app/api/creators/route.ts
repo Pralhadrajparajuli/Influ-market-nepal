@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { creatorProfiles, socialAccounts } from "@/lib/db/schema";
+import { parseSocialMetrics, summarizeCreatorMetrics } from "@/lib/social-metrics";
 
 function formatSocialPlatform(platform: string) {
   const platformNames: Record<string, string> = {
@@ -12,21 +13,6 @@ function formatSocialPlatform(platform: string) {
     tiktok: "TikTok",
   };
   return platformNames[platform.toLowerCase()] ?? platform;
-}
-
-function getFollowerCount(metrics: Record<string, string | number | null>) {
-  const followerMetric = Object.entries(metrics).find(([key]) =>
-    ["followers", "followercount", "followerscount", "subscribers", "subscribercount"].includes(
-      key.toLowerCase().replace(/[_\s-]/g, ""),
-    ),
-  )?.[1];
-
-  if (typeof followerMetric === "number" && Number.isFinite(followerMetric)) return followerMetric;
-  if (typeof followerMetric === "string") {
-    const parsed = Number(followerMetric.replaceAll(",", ""));
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
 }
 
 export async function GET(request: Request) {
@@ -75,15 +61,17 @@ export async function GET(request: Request) {
   const creators = profiles.map((profile) => {
     const socialProfiles = accounts
       .filter((account) => account.creatorProfileId === profile.id)
-      .map(({ platform, handle, profileUrl, metrics }) => ({
-        platform: formatSocialPlatform(platform),
-        handle,
-        profileUrl,
-        followerCount: getFollowerCount(metrics),
-      }));
-    const followerCounts = socialProfiles
-      .map((account) => account.followerCount)
-      .filter((count): count is number => count !== null);
+      .map(({ platform, handle, profileUrl, metrics }) => {
+        const parsedMetrics = parseSocialMetrics(metrics);
+        return {
+          platform: formatSocialPlatform(platform),
+          handle,
+          profileUrl,
+          followerCount: parsedMetrics.followerCount,
+          metrics: parsedMetrics,
+        };
+      });
+    const summary = summarizeCreatorMetrics(socialProfiles);
 
     return {
       ...profile,
@@ -94,7 +82,10 @@ export async function GET(request: Request) {
       profileImageData: undefined,
       videoLinks: profile.videoLinks,
       socialAccounts: socialProfiles,
-      totalFollowers: followerCounts.length ? followerCounts.reduce((sum, count) => sum + count, 0) : null,
+      totalFollowers: summary.totalFollowers,
+      averageViewsPerPost: summary.averageViewsPerPost,
+      averageLikesPerPost: summary.averageLikesPerPost,
+      engagementRate: summary.engagementRate,
     };
   });
 

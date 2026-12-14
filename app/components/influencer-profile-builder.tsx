@@ -8,6 +8,15 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
 import {
+  buildStoredSocialMetrics,
+  calculateEngagementRate,
+  formatMetricPercent,
+  getEngagementRating,
+  getFollowerMetricLabel,
+  parseMetricNumber,
+} from "@/lib/social-metrics";
+import SocialPlatformLogo from "./social-platform-logo";
+import {
   CREATOR_PROFILE_STORAGE_KEY,
   creatorContentCategories,
   creatorPlatforms,
@@ -17,10 +26,18 @@ import {
   type CreatorProfile,
 } from "./creator-profile-data";
 
+const socialMetricsSchema = z.object({
+  followerCount: z.number().min(0, "Enter a non-negative number.").nullable().optional(),
+  averageViews: z.number().min(0, "Enter a non-negative number.").nullable().optional(),
+  averageLikes: z.number().min(0, "Enter a non-negative number.").nullable().optional(),
+  engagementRate: z.number().min(0).nullable().optional(),
+});
+
 const socialAccountSchema = z.object({
   platform: z.enum(creatorPlatforms),
   handle: z.string().trim().min(1, "Enter your social media name or username.").max(80, "Keep names under 80 characters."),
   profileUrl: z.string().url("Enter a valid profile URL.").or(z.literal("")),
+  metrics: socialMetricsSchema.optional(),
 });
 
 const profileSchema = z.object({
@@ -263,10 +280,20 @@ export default function InfluencerProfileBuilder() {
                       contactEmail: accountProfile.contactEmail,
                       showContactEmail: accountProfile.showContactEmail,
                       profilePictureDataUrl: photoDataUrl,
-                      socialProfiles: accountProfile.socialAccounts.map(({ platform, handle, profileUrl }) => ({
+                      socialProfiles: accountProfile.socialAccounts.map(({ platform, handle, profileUrl, metrics }) => ({
                         platform,
                         handle,
                         url: profileUrl,
+                        ...(metrics
+                          ? {
+                              metrics: buildStoredSocialMetrics({
+                                platform,
+                                followerCount: metrics.followerCount,
+                                averageViews: metrics.averageViews,
+                                averageLikes: metrics.averageLikes,
+                              }),
+                            }
+                          : {}),
                       })),
                       videoLinks: accountProfile.videoLinks ?? [],
                     }),
@@ -318,6 +345,12 @@ export default function InfluencerProfileBuilder() {
         platform,
         handle: "",
         profileUrl: "",
+        metrics: {
+          followerCount: null,
+          averageViews: null,
+          averageLikes: null,
+          engagementRate: null,
+        },
       });
     }
   }
@@ -422,6 +455,12 @@ export default function InfluencerProfileBuilder() {
             platform: account.platform,
             handle: account.handle,
             url: account.profileUrl,
+            metrics: buildStoredSocialMetrics({
+              platform: account.platform,
+              followerCount: account.metrics?.followerCount,
+              averageViews: account.metrics?.averageViews,
+              averageLikes: account.metrics?.averageLikes,
+            }),
           })),
         }),
       });
@@ -457,6 +496,10 @@ export default function InfluencerProfileBuilder() {
     return <p className="py-12 text-center text-[11px] text-stone-500" role="status">Loading your profile form…</p>;
   }
 
+  function onInvalidSubmit() {
+    setNotice("Please check the highlighted profile fields before saving.");
+  }
+
   return (
     <section className="mx-auto w-full max-w-[860px]" aria-labelledby="profile-setup-title">
       <header className="mx-auto mb-7 max-w-[620px] text-center">
@@ -475,7 +518,7 @@ export default function InfluencerProfileBuilder() {
         </p>
       </header>
 
-      <form className="space-y-5 rounded-2xl border border-[#dce5d2] bg-gradient-to-br from-white to-[#f7faf4] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form className="space-y-5 rounded-2xl border border-[#dce5d2] bg-gradient-to-br from-white to-[#f7faf4] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit, onInvalidSubmit)}>
         <fieldset className="grid gap-4 rounded-xl border border-stone-200 bg-white p-4 sm:grid-cols-2 sm:p-5">
           <legend className="sr-only">Public profile details</legend>
           <div className="flex flex-col gap-2">
@@ -536,23 +579,98 @@ export default function InfluencerProfileBuilder() {
 
           {errors.socialAccounts?.root?.message && <p className="mb-3 text-[9px] text-red-700" role="alert">{errors.socialAccounts.root.message}</p>}
           <div className="space-y-3">
-            {fields.map((account, index) => (
-              <fieldset key={account.id} className="rounded-lg border border-[#e3e8dc] bg-[#f7faf4] p-4">
-                <legend className="px-1 text-[10px] font-bold text-stone-700">{account.platform}</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2">
-                    <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-account-name`}>{account.platform} name or username</label>
-                    <input className={inputClassName} id={`${account.platform}-account-name`} placeholder="@yourname" aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)} aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined} {...register(`socialAccounts.${index}.handle`)} />
-                    {errors.socialAccounts?.[index]?.handle && <span className="text-[9px] text-red-700" id={`${account.platform}-account-name-error`}>{errors.socialAccounts[index]?.handle?.message}</span>}
+            {fields.map((account, index) => {
+              const watchedAccount = socialAccounts[index];
+              const liveEngagement = calculateEngagementRate(
+                watchedAccount?.metrics?.followerCount ?? null,
+                watchedAccount?.metrics?.averageLikes ?? null,
+              );
+              const liveRating = getEngagementRating(liveEngagement);
+
+              return (
+                <fieldset key={account.id} className="rounded-xl border border-[#e3e8dc] bg-[#f7faf4] p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <SocialPlatformLogo platform={account.platform} size="sm" />
+                      <span className="font-display text-[13px] font-bold text-ink">{account.platform}</span>
+                    </div>
+                    {liveEngagement !== null && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d6e2c8] bg-white px-3 py-1 text-[10px] font-bold text-ink">
+                        Engagement: {formatMetricPercent(liveEngagement)}
+                        {liveRating && (
+                          <span className="rounded-full bg-[#e3f0d3] px-1.5 py-0.5 text-[8px] font-bold text-green-950">
+                            {liveRating.label}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex flex-col gap-2">
-                    <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-profile-link`}>{account.platform} profile link</label>
-                    <input className={inputClassName} id={`${account.platform}-profile-link`} type="url" placeholder="https://" aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)} aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined} {...register(`socialAccounts.${index}.profileUrl`)} />
-                    {errors.socialAccounts?.[index]?.profileUrl && <span className="text-[9px] text-red-700" id={`${account.platform}-profile-link-error`}>{errors.socialAccounts[index]?.profileUrl?.message}</span>}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-account-name`}>{account.platform} name or username</label>
+                      <input className={inputClassName} id={`${account.platform}-account-name`} placeholder="@yourname" aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)} aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined} {...register(`socialAccounts.${index}.handle`)} />
+                      {errors.socialAccounts?.[index]?.handle && <span className="text-[9px] text-red-700" id={`${account.platform}-account-name-error`}>{errors.socialAccounts[index]?.handle?.message}</span>}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-profile-link`}>{account.platform} profile link</label>
+                      <input className={inputClassName} id={`${account.platform}-profile-link`} type="url" placeholder="https://" aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)} aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined} {...register(`socialAccounts.${index}.profileUrl`)} />
+                      {errors.socialAccounts?.[index]?.profileUrl && <span className="text-[9px] text-red-700" id={`${account.platform}-profile-link-error`}>{errors.socialAccounts[index]?.profileUrl?.message}</span>}
+                    </div>
                   </div>
-                </div>
-              </fieldset>
-            ))}
+
+                  <div className="mt-3 grid gap-3 border-t border-[#e3e8dc] pt-3 sm:grid-cols-3">
+                    <div className="flex flex-col gap-2">
+                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-followers`}>
+                        {getFollowerMetricLabel(account.platform)}
+                      </label>
+                      <input
+                        className={inputClassName}
+                        id={`${account.platform}-followers`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        placeholder="e.g. 50000"
+                        {...register(`socialAccounts.${index}.metrics.followerCount`, {
+                          setValueAs: parseMetricNumber,
+                        })}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-avg-views`}>
+                        Avg. views / post <span className="text-stone-400">OPTIONAL</span>
+                      </label>
+                      <input
+                        className={inputClassName}
+                        id={`${account.platform}-avg-views`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        placeholder="e.g. 18000"
+                        {...register(`socialAccounts.${index}.metrics.averageViews`, {
+                          setValueAs: parseMetricNumber,
+                        })}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-avg-likes`}>
+                        Avg. likes / post <span className="text-stone-400">OPTIONAL</span>
+                      </label>
+                      <input
+                        className={inputClassName}
+                        id={`${account.platform}-avg-likes`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        placeholder="e.g. 2400"
+                        {...register(`socialAccounts.${index}.metrics.averageLikes`, {
+                          setValueAs: parseMetricNumber,
+                        })}
+                      />
+                    </div>
+                  </div>
+                </fieldset>
+              );
+            })}
           </div>
         </fieldset>
 

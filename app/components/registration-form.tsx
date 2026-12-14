@@ -7,6 +7,12 @@ import { ArrowRight, Plus, Trash2, Upload } from "lucide-react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
+import {
+  buildStoredSocialMetrics,
+  getFollowerMetricLabel,
+  parseMetricNumber,
+  type StoredSocialMetrics,
+} from "@/lib/social-metrics";
 import type { AccountRole } from "./account-types";
 import {
   creatorContentCategories,
@@ -21,6 +27,9 @@ const socialProfileSchema = z.object({
   platform: z.enum(socialPlatforms),
   handle: z.string().trim().min(1, "Enter your social media name or username."),
   url: z.string().url("Enter a valid profile URL."),
+  followerCount: z.number().min(0).nullable().optional(),
+  averageViews: z.number().min(0).nullable().optional(),
+  averageLikes: z.number().min(0).nullable().optional(),
 });
 
 const registrationBaseSchema = z.object({
@@ -113,7 +122,12 @@ type ProfilePayload =
       bio: string;
       showContactEmail: boolean;
       profilePictureDataUrl?: string;
-      socialProfiles: z.infer<typeof socialProfileSchema>[];
+      socialProfiles: Array<{
+        platform: SocialPlatform;
+        handle: string;
+        url: string;
+        metrics?: StoredSocialMetrics;
+      }>;
       videoLinks: string[];
     }
   | {
@@ -246,7 +260,14 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
     if (index >= 0) {
       removeSocialProfile(index);
     } else {
-      appendSocialProfile({ platform, handle: "", url: "" });
+      appendSocialProfile({
+        platform,
+        handle: "",
+        url: "",
+        followerCount: null,
+        averageViews: null,
+        averageLikes: null,
+      });
     }
     setNotice("");
   }
@@ -362,7 +383,17 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
             bio: values.bio,
             showContactEmail: values.showContactEmail,
             ...(profilePictureDataUrl ? { profilePictureDataUrl } : {}),
-            socialProfiles: values.socialProfiles,
+            socialProfiles: values.socialProfiles.map((socialProfile) => ({
+              platform: socialProfile.platform,
+              handle: socialProfile.handle,
+              url: socialProfile.url,
+              metrics: buildStoredSocialMetrics({
+                platform: socialProfile.platform,
+                followerCount: socialProfile.followerCount,
+                averageViews: socialProfile.averageViews,
+                averageLikes: socialProfile.averageLikes,
+              }),
+            })),
             videoLinks: values.videoLinks.map(({ url }) => url).filter(Boolean),
           } satisfies ProfilePayload)
         : ({
@@ -574,6 +605,56 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                         <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-url`}>{field.platform} profile link</label>
                         <input className={inputClassName} id={`social-${index}-url`} type="url" placeholder="https://" aria-invalid={Boolean(errors.socialProfiles?.[index]?.url)} {...register(`socialProfiles.${index}.url`)} />
                         {errors.socialProfiles?.[index]?.url && <span className="text-[9px] text-red-700">{errors.socialProfiles[index]?.url?.message}</span>}
+                      </div>
+                      <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+                        <div className="flex flex-col gap-2">
+                          <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-followers`}>
+                            {getFollowerMetricLabel(field.platform)}
+                          </label>
+                          <input
+                            className={inputClassName}
+                            id={`social-${index}-followers`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            placeholder="e.g. 50000"
+                            {...register(`socialProfiles.${index}.followerCount`, {
+                              setValueAs: parseMetricNumber,
+                            })}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-avg-views`}>
+                            Avg. views / post
+                          </label>
+                          <input
+                            className={inputClassName}
+                            id={`social-${index}-avg-views`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            placeholder="e.g. 18000"
+                            {...register(`socialProfiles.${index}.averageViews`, {
+                              setValueAs: parseMetricNumber,
+                            })}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <label className="text-[10px] font-semibold text-stone-600" htmlFor={`social-${index}-avg-likes`}>
+                            Avg. likes / post
+                          </label>
+                          <input
+                            className={inputClassName}
+                            id={`social-${index}-avg-likes`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            placeholder="e.g. 2400"
+                            {...register(`socialProfiles.${index}.averageLikes`, {
+                              setValueAs: parseMetricNumber,
+                            })}
+                          />
+                        </div>
                       </div>
                     </fieldset>
                   ))}

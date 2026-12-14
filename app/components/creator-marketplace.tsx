@@ -12,8 +12,22 @@ import {
   Users,
 } from "lucide-react";
 import { z } from "zod";
+import {
+  formatCompactCount,
+  formatMetricPercent,
+  getEngagementRating,
+  getFollowerMetricLabel,
+} from "@/lib/social-metrics";
 import { marketplaceCreators, type MarketplaceCreator } from "./creator-marketplace-data";
 import { creatorPlatforms } from "./creator-profile-data";
+import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
+
+const socialMetricsSchema = z.object({
+  followerCount: z.number().nullable().optional(),
+  averageViews: z.number().nullable().optional(),
+  averageLikes: z.number().nullable().optional(),
+  engagementRate: z.number().nullable().optional(),
+});
 
 const databaseCreatorSchema = z.object({
   username: z.string(),
@@ -25,10 +39,14 @@ const databaseCreatorSchema = z.object({
   showContactEmail: z.boolean(),
   profilePicture: z.string(),
   totalFollowers: z.number().nullable(),
+  averageViewsPerPost: z.number().nullable().optional(),
+  averageLikesPerPost: z.number().nullable().optional(),
+  engagementRate: z.number().nullable().optional(),
   socialAccounts: z.array(z.object({
     platform: z.enum(creatorPlatforms),
     handle: z.string(),
     profileUrl: z.string(),
+    metrics: socialMetricsSchema.optional(),
   })),
 });
 
@@ -45,6 +63,10 @@ const creatorAccessPlans = [
 
 type CreatorCard = MarketplaceCreator & {
   isDatabaseProfile: boolean;
+  displayTotalFollowers: number | null;
+  averageViewsPerPost: number | null;
+  averageLikesPerPost: number | null;
+  engagementRate: number | null;
 };
 
 export default function CreatorMarketplace() {
@@ -55,6 +77,7 @@ export default function CreatorMarketplace() {
   const [platform, setPlatform] = useState("All platforms");
   const [minimumFollowers, setMinimumFollowers] = useState("0");
   const [hasPackage, setHasPackage] = useState(false);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -77,10 +100,14 @@ export default function CreatorMarketplace() {
         setDatabaseCreators(parsed.data.creators.map((creator) => ({
           ...creator,
           socialAccounts: creator.socialAccounts,
+          displayTotalFollowers: creator.totalFollowers,
           totalFollowers: creator.totalFollowers ?? 0,
+          averageViewsPerPost: creator.averageViewsPerPost ?? null,
+          averageLikesPerPost: creator.averageLikesPerPost ?? null,
+          engagementRate: creator.engagementRate ?? null,
           followerLabel: creator.totalFollowers === null
             ? "Not listed"
-            : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(creator.totalFollowers),
+            : formatCompactCount(creator.totalFollowers),
           isDatabaseProfile: true,
         })));
       })
@@ -100,7 +127,14 @@ export default function CreatorMarketplace() {
     const storedCreatorUsernames = new Set(databaseCreators.map((creator) => creator.username));
     const sampleCreators = marketplaceCreators
       .filter((creator) => !storedCreatorUsernames.has(creator.username))
-      .map((creator) => ({ ...creator, isDatabaseProfile: false }));
+      .map((creator) => ({
+        ...creator,
+        isDatabaseProfile: false,
+        displayTotalFollowers: creator.totalFollowers,
+        averageViewsPerPost: null,
+        averageLikesPerPost: null,
+        engagementRate: null,
+      }));
     return [...databaseCreators, ...sampleCreators];
   }, [databaseCreators]);
   const contentCategories = useMemo(
@@ -215,8 +249,26 @@ export default function CreatorMarketplace() {
           {filteredCreators.map((creator) => {
             const creatorIndex = creators.findIndex((item) => item.username === creator.username);
             const canView = hasPackage || creatorIndex < 2;
+            const preferredPlatform = selectedPlatforms[creator.username];
+            const activeAccount =
+              creator.socialAccounts.find((account) => account.platform === preferredPlatform) ??
+              (platform !== "All platforms"
+                ? creator.socialAccounts.find((account) => account.platform === platform)
+                : undefined) ??
+              creator.socialAccounts[0];
+            const activeMetrics = activeAccount?.metrics;
+            const activeRating = getEngagementRating(activeMetrics?.engagementRate);
+            const activePillClass =
+              activeRating?.tone === "excellent"
+                ? "bg-[#14251b] text-lime"
+                : activeRating?.tone === "good"
+                  ? "bg-[#e3f0d3] text-green-950"
+                  : activeRating?.tone === "average"
+                    ? "bg-stone-200 text-stone-700"
+                    : "bg-amber-100 text-amber-900";
+
             return (
-              <article key={creator.username} className={`overflow-hidden rounded-xl border bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)] ${canView ? "border-stone-200" : "border-stone-200/70"}`}>
+              <article key={creator.username} className={`flex flex-col overflow-hidden rounded-xl border bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)] ${canView ? "border-stone-200" : "border-stone-200/70"}`}>
                 <div className="relative h-[170px] overflow-hidden bg-stone-100">
                   {canView && creator.profilePicture ? (
                     <div
@@ -244,30 +296,130 @@ export default function CreatorMarketplace() {
                     </span>
                   )}
                 </div>
-                <div className="p-4">
+                <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
+                    <div className="min-w-0">
+                      <h3 className="truncate font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
                         {canView ? creator.displayName : `Creator ${creatorIndex + 1}`}
                       </h3>
-                      {canView && <p className="mt-1 text-[9px] text-stone-500">{creator.location}</p>}
+                      {canView && <p className="mt-1 truncate text-[9px] text-stone-500">{creator.location}</p>}
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded bg-stone-100 px-2 py-1 text-[9px] font-bold text-ink">
-                      <Users size={12} aria-hidden="true" /> {creator.followerLabel}
-                    </span>
+                    {!canView && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#edf4df] px-2.5 py-1 text-[9px] font-bold text-green-950">
+                        <Users size={11} aria-hidden="true" /> {creator.followerLabel}
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-3 line-clamp-2 text-[10px] leading-5 text-stone-500">
-                    {canView ? creator.bio : "Full profile details will be available after paid packages launch."}
-                  </p>
-                  {canView ? (
-                    <Link className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-sm bg-ink px-3 text-[9px] font-bold text-white transition hover:bg-neutral-700" href={`/influencers/${encodeURIComponent(creator.username)}`}>
-                      View creator profile <ArrowUpRight size={13} aria-hidden="true" />
-                    </Link>
-                  ) : (
-                    <Link className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2]" href="#package-access">
-                      <LockKeyhole size={13} aria-hidden="true" /> View package options
-                    </Link>
+
+                  {!canView && (
+                    <p className="mt-3 line-clamp-2 text-[10px] leading-5 text-stone-500">
+                      Full profile details will be available after paid packages launch.
+                    </p>
                   )}
+
+                  {canView && creator.socialAccounts.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={`Social media platforms for ${creator.displayName}`}>
+                      {creator.socialAccounts.map((account) => {
+                        const isSelected = activeAccount?.platform === account.platform;
+                        return (
+                          <button
+                            key={`${creator.username}-${account.platform}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            onClick={() =>
+                              setSelectedPlatforms((current) => ({
+                                ...current,
+                                [creator.username]: account.platform,
+                              }))
+                            }
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-[9px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14251b] ${
+                              isSelected
+                                ? "border-[#14251b] bg-[#14251b] text-white shadow-xs"
+                                : "border-stone-200 bg-[#fafbf8] text-stone-700 hover:border-stone-300 hover:bg-stone-100"
+                            }`}
+                          >
+                            <SocialPlatformLogo platform={account.platform} size="sm" />
+                            <span>{account.platform}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {canView && activeAccount && (
+                    <div
+                      role="tabpanel"
+                      aria-label={`${activeAccount.platform} metrics for ${creator.displayName}`}
+                      className="relative mt-3 overflow-hidden rounded-xl border border-[#e3e8dc] bg-[#f7faf4] p-2.5"
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-x-0 top-0 h-[2px] ${getPlatformAccentBarClass(activeAccount.platform)}`}
+                      />
+                      <div className="mb-2 flex items-center justify-between gap-2 px-0.5 pt-0.5">
+                        <span className="text-[9px] font-bold text-ink">{activeAccount.platform}</span>
+                        {activeAccount.handle && (
+                          <span className="truncate text-[9px] text-stone-500">{activeAccount.handle}</span>
+                        )}
+                      </div>
+                      <dl className="grid grid-cols-2 gap-2">
+                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">
+                            {getFollowerMetricLabel(activeAccount.platform).toUpperCase()}
+                          </dt>
+                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
+                            {activeMetrics?.followerCount !== null && activeMetrics?.followerCount !== undefined
+                              ? formatCompactCount(activeMetrics.followerCount)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">AVG. VIEWS</dt>
+                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
+                            {activeMetrics?.averageViews !== null && activeMetrics?.averageViews !== undefined
+                              ? formatCompactCount(activeMetrics.averageViews)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">AVG. LIKES</dt>
+                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
+                            {activeMetrics?.averageLikes !== null && activeMetrics?.averageLikes !== undefined
+                              ? formatCompactCount(activeMetrics.averageLikes)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">ENGAGEMENT</dt>
+                          <dd className="mt-0.5 flex flex-wrap items-center gap-1 font-display text-[13px] font-bold text-ink">
+                            <span>
+                              {activeMetrics?.engagementRate !== null && activeMetrics?.engagementRate !== undefined
+                                ? formatMetricPercent(activeMetrics.engagementRate)
+                                : "—"}
+                            </span>
+                            {activeRating && (
+                              <span className={`rounded-full px-1.5 py-0.5 font-sans text-[7px] font-bold ${activePillClass}`}>
+                                {activeRating.label}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  )}
+
+                  <div className="mt-auto pt-4">
+                    {canView ? (
+                      <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900" href={`/influencers/${encodeURIComponent(creator.username)}`}>
+                        View creator profile <ArrowUpRight size={13} aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2]" href="#package-access">
+                        <LockKeyhole size={13} aria-hidden="true" /> View package options
+                      </Link>
+                    )}
+                  </div>
                 </div>
               </article>
             );

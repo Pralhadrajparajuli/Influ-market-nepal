@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { brandProfiles, creatorProfiles, socialAccounts, user } from "@/lib/db/schema";
+import { buildStoredSocialMetrics, parseSocialMetrics } from "@/lib/social-metrics";
 
 const socialPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
 
@@ -91,6 +92,7 @@ export async function GET(request: Request) {
         platform: socialAccounts.platform,
         handle: socialAccounts.handle,
         profileUrl: socialAccounts.profileUrl,
+        metrics: socialAccounts.metrics,
       })
       .from(socialAccounts)
       .where(eq(socialAccounts.creatorProfileId, profile.id));
@@ -110,8 +112,10 @@ export async function GET(request: Request) {
           : "",
         videoLinks: profile.videoLinks,
         socialAccounts: accounts.map((account) => ({
-          ...account,
           platform: formatSocialPlatform(account.platform),
+          handle: account.handle,
+          profileUrl: account.profileUrl,
+          metrics: parseSocialMetrics(account.metrics),
         })),
       },
     });
@@ -197,23 +201,38 @@ export async function POST(request: Request) {
         notInArray(socialAccounts.platform, platforms),
       ));
 
-      const socialStatements = profile.socialProfiles.map((socialProfile) =>
-        db.insert(socialAccounts).values({
+      const socialStatements = profile.socialProfiles.map((socialProfile) => {
+        const parsedIncoming = socialProfile.metrics
+          ? parseSocialMetrics(socialProfile.metrics)
+          : null;
+        const normalizedMetrics = parsedIncoming
+          ? buildStoredSocialMetrics({
+              platform: socialProfile.platform,
+              followerCount:
+                socialProfile.metrics?.followerCount ?? parsedIncoming.followerCount,
+              averageViews:
+                socialProfile.metrics?.averageViews ?? parsedIncoming.averageViews,
+              averageLikes:
+                socialProfile.metrics?.averageLikes ?? parsedIncoming.averageLikes,
+            })
+          : undefined;
+
+        return db.insert(socialAccounts).values({
           creatorProfileId: savedProfile.id,
           platform: socialProfile.platform.toLowerCase(),
           handle: socialProfile.handle ?? "",
           profileUrl: socialProfile.url,
-          metrics: socialProfile.metrics ?? {},
+          metrics: normalizedMetrics ?? {},
         }).onConflictDoUpdate({
           target: [socialAccounts.creatorProfileId, socialAccounts.platform],
           set: {
             handle: socialProfile.handle ?? "",
             profileUrl: socialProfile.url,
-            metrics: socialProfile.metrics ?? {},
+            ...(normalizedMetrics !== undefined ? { metrics: normalizedMetrics } : {}),
             updatedAt: new Date(),
           },
-        }),
-      );
+        });
+      });
       await db.batch([socialStatements[0], ...socialStatements.slice(1)]);
     } else {
       const profile = parsed.data;

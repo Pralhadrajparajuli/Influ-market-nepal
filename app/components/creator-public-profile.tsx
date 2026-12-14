@@ -6,26 +6,32 @@ import Image from "next/image";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Facebook,
-  Instagram,
   LockKeyhole,
   Mail,
   MapPin,
   MessageCircle,
-  Music2,
   UserRound,
   X,
-  Youtube,
-  type LucideIcon,
 } from "lucide-react";
+import {
+  formatCompactCount,
+  formatMetricPercent,
+  getEngagementRating,
+  getFollowerMetricLabel,
+} from "@/lib/social-metrics";
 import BrandMark from "./brand-mark";
 import CreatorChat from "./creator-chat";
-import {
-  type CreatorPlatform,
-  type CreatorProfile,
-} from "./creator-profile-data";
+import { type CreatorProfile } from "./creator-profile-data";
 import { getMarketplaceCreator, marketplaceCreators } from "./creator-marketplace-data";
+import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
 import { z } from "zod";
+
+const publicCreatorMetricsSchema = z.object({
+  followerCount: z.number().nullable(),
+  averageViews: z.number().nullable(),
+  averageLikes: z.number().nullable(),
+  engagementRate: z.number().nullable(),
+});
 
 const publicCreatorSchema = z.object({
   username: z.string(),
@@ -41,6 +47,7 @@ const publicCreatorSchema = z.object({
     platform: z.enum(["YouTube", "Facebook", "Instagram", "TikTok"]),
     handle: z.string(),
     profileUrl: z.string(),
+    metrics: publicCreatorMetricsSchema.optional(),
   })),
 });
 
@@ -48,13 +55,6 @@ const publicCreatorResponseSchema = z.object({
   creators: z.array(publicCreatorSchema),
   hasPackage: z.boolean().optional(),
 });
-
-const platformIcons: Record<CreatorPlatform, LucideIcon> = {
-  YouTube: Youtube,
-  Facebook,
-  Instagram,
-  TikTok: Music2,
-};
 
 type CreatorPublicProfileProps = {
   username: string;
@@ -300,36 +300,129 @@ export default function CreatorPublicProfile({
             </section>
 
             <section className="mt-8" aria-labelledby="platforms-title">
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">FIND ME ONLINE</p>
-                  <h2 id="platforms-title" className="mt-1 font-display text-[22px] font-semibold tracking-[-.8px] text-ink">Social media links</h2>
+                  <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">CONNECTED CHANNELS</p>
+                  <h2 id="platforms-title" className="mt-1 font-display text-[22px] font-semibold tracking-[-.8px] text-ink">
+                    Social media &amp; audience metrics
+                  </h2>
                 </div>
               </div>
 
               {profile.socialAccounts.length ? (
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="grid gap-5 md:grid-cols-2">
                   {profile.socialAccounts.map((account) => {
-                    const PlatformIcon = platformIcons[account.platform];
+                    const hasAccountMetrics =
+                      account.metrics &&
+                      ((account.metrics.followerCount !== null && account.metrics.followerCount !== undefined) ||
+                        (account.metrics.averageViews !== null && account.metrics.averageViews !== undefined) ||
+                        (account.metrics.averageLikes !== null && account.metrics.averageLikes !== undefined));
+                    const rating = getEngagementRating(account.metrics?.engagementRate);
+                    const engagementPillClass =
+                      rating?.tone === "excellent"
+                        ? "bg-[#14251b] text-lime"
+                        : rating?.tone === "good"
+                          ? "bg-[#e3f0d3] text-green-950"
+                          : rating?.tone === "average"
+                            ? "bg-stone-200 text-stone-700"
+                            : "bg-amber-100 text-amber-900";
+
                     return (
-                      <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_14px_40px_rgba(38,42,32,.05)] transition hover:-translate-y-0.5 hover:shadow-lg sm:p-6" key={account.platform}>
+                      <article
+                        className="group relative overflow-hidden rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_14px_38px_rgba(20,37,27,.06)] transition-all duration-300 hover:-translate-y-1 hover:border-stone-300 hover:shadow-[0_22px_52px_rgba(20,37,27,.11)] sm:p-6"
+                        key={account.platform}
+                      >
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-x-0 top-0 h-[3px] ${getPlatformAccentBarClass(account.platform)}`}
+                        />
+
                         <header className="flex items-center justify-between gap-4 border-b border-stone-100 pb-4">
-                          <div className="flex items-center gap-3">
-                            <span className="grid size-10 place-items-center rounded-full bg-[#e8f0db] text-green-900">
-                              <PlatformIcon size={18} aria-hidden="true" />
-                            </span>
-                            <div>
-                              <h3 className="text-[12px] font-bold text-ink">{account.platform}</h3>
-                              {account.handle && <p className="mt-1 text-[9px] text-stone-500">{account.handle}</p>}
+                          <div className="flex min-w-0 items-center gap-3.5">
+                            <SocialPlatformLogo platform={account.platform} />
+                            <div className="min-w-0">
+                              <h3 className="font-display text-[15px] font-bold tracking-[-.2px] text-ink">
+                                {account.platform}
+                              </h3>
+                              {account.handle && (
+                                <p className="mt-0.5 truncate text-[11px] font-medium text-stone-500">
+                                  {account.handle}
+                                </p>
+                              )}
                             </div>
                           </div>
                           {account.profileUrl && (
-                            <a className="inline-flex items-center gap-1 text-[9px] font-semibold text-green-900 hover:underline" href={account.profileUrl} target="_blank" rel="noreferrer">
-                              View profile <ArrowUpRight size={12} aria-hidden="true" />
+                            <a
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-[#fafbf8] px-3 py-1.5 text-[10px] font-bold text-ink transition hover:border-stone-300 hover:bg-stone-100"
+                              href={account.profileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Visit profile <ArrowUpRight size={12} aria-hidden="true" />
                             </a>
                           )}
                         </header>
 
+                        {hasAccountMetrics && account.metrics ? (
+                          <dl className="mt-4 grid grid-cols-2 gap-3">
+                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
+                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
+                                {getFollowerMetricLabel(account.platform).toUpperCase()}
+                              </dt>
+                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                                {account.metrics.followerCount !== null && account.metrics.followerCount !== undefined
+                                  ? formatCompactCount(account.metrics.followerCount)
+                                  : "—"}
+                              </dd>
+                            </div>
+                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
+                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
+                                AVG. VIEWS / POST
+                              </dt>
+                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                                {account.metrics.averageViews !== null && account.metrics.averageViews !== undefined
+                                  ? formatCompactCount(account.metrics.averageViews)
+                                  : "—"}
+                              </dd>
+                            </div>
+                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
+                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
+                                AVG. LIKES / POST
+                              </dt>
+                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                                {account.metrics.averageLikes !== null && account.metrics.averageLikes !== undefined
+                                  ? formatCompactCount(account.metrics.averageLikes)
+                                  : "—"}
+                              </dd>
+                            </div>
+                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
+                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
+                                ENGAGEMENT RATE
+                              </dt>
+                              <dd className="mt-1 flex flex-wrap items-center gap-2 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                                <span>
+                                  {account.metrics.engagementRate !== null && account.metrics.engagementRate !== undefined
+                                    ? formatMetricPercent(account.metrics.engagementRate)
+                                    : "—"}
+                                </span>
+                                {rating && (
+                                  <span className={`rounded-full px-2 py-0.5 font-sans text-[9px] font-bold ${engagementPillClass}`}>
+                                    {rating.label}
+                                  </span>
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+                        ) : (
+                          <div className="mt-4 flex items-center justify-between rounded-xl border border-dashed border-stone-200 bg-stone-50/70 px-3.5 py-3 text-[11px] text-stone-500">
+                            <span>Audience metrics have not been added for {account.platform} yet.</span>
+                            {isOwner && (
+                              <Link className="shrink-0 font-bold text-green-900 underline underline-offset-4" href="/influencer/profile?edit=1">
+                                Add metrics
+                              </Link>
+                            )}
+                          </div>
+                        )}
                       </article>
                     );
                   })}

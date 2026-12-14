@@ -7,9 +7,27 @@ import { redirect } from "next/navigation";
 import { ArrowUpRight, MapPin, PencilLine, UserRound } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
+import SocialPlatformLogo, { getPlatformAccentBarClass } from "../../components/social-platform-logo";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { creatorProfiles, socialAccounts } from "@/lib/db/schema";
+import {
+  formatCompactCount,
+  formatMetricPercent,
+  getEngagementRating,
+  getFollowerMetricLabel,
+  parseSocialMetrics,
+} from "@/lib/social-metrics";
+
+function formatSocialPlatform(platform: string) {
+  const platformNames: Record<string, string> = {
+    youtube: "YouTube",
+    facebook: "Facebook",
+    instagram: "Instagram",
+    tiktok: "TikTok",
+  };
+  return platformNames[platform.toLowerCase()] ?? platform;
+}
 
 export const metadata: Metadata = {
   title: "Creator dashboard | Influ Market",
@@ -85,9 +103,21 @@ export default async function InfluencerDashboardPage() {
       platform: socialAccounts.platform,
       handle: socialAccounts.handle,
       profileUrl: socialAccounts.profileUrl,
+      metrics: socialAccounts.metrics,
     })
     .from(socialAccounts)
     .where(eq(socialAccounts.creatorProfileId, profile.id));
+  const parsedAccounts = accounts.map((account) => ({
+    ...account,
+    platformLabel: formatSocialPlatform(account.platform),
+    parsedMetrics: parseSocialMetrics(account.metrics),
+  }));
+  const hasAnyMetrics = parsedAccounts.some(
+    ({ parsedMetrics }) =>
+      (parsedMetrics.followerCount !== null && parsedMetrics.followerCount !== undefined) ||
+      (parsedMetrics.averageViews !== null && parsedMetrics.averageViews !== undefined) ||
+      (parsedMetrics.averageLikes !== null && parsedMetrics.averageLikes !== undefined),
+  );
   const profilePicture = profile.hasProfileImage
     ? `/api/creators/${encodeURIComponent(profile.username)}/image`
     : null;
@@ -172,23 +202,116 @@ export default async function InfluencerDashboardPage() {
 
         <div className={`mt-5 grid gap-5 ${profile.videoLinks.length ? "lg:grid-cols-[1.1fr_.9fr]" : ""}`}>
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_16px_44px_rgba(38,42,32,.06)] sm:p-6">
-            <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">FIND ME ONLINE</p>
-            <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-.6px] text-ink">Social media</h2>
-            {accounts.length ? (
-              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                {accounts.map((account) => (
-                  <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3e8dc] bg-[#f7faf4] p-4" key={account.platform}>
-                    <div className="min-w-0">
-                      <p className="truncate text-[10px] font-bold text-ink">{account.platform}</p>
-                      {account.handle && <p className="mt-1 truncate text-[9px] text-stone-500">{account.handle}</p>}
-                    </div>
-                    {account.profileUrl && (
-                      <a className="shrink-0 text-[9px] font-semibold text-green-900 underline underline-offset-4" href={account.profileUrl} target="_blank" rel="noreferrer">
-                        View link
-                      </a>
-                    )}
-                  </li>
-                ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">CONNECTED CHANNELS</p>
+                <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-.6px] text-ink">
+                  Social media &amp; metrics
+                </h2>
+              </div>
+              {parsedAccounts.length > 0 && !hasAnyMetrics && (
+                <Link
+                  className="rounded-full border border-[#dce6cf] bg-[#f6f9f2] px-3 py-1.5 text-[9px] font-bold text-green-900 transition hover:bg-[#eaf2df]"
+                  href="/influencer/profile?edit=1"
+                >
+                  Add metrics
+                </Link>
+              )}
+            </div>
+
+            {parsedAccounts.length ? (
+              <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                {parsedAccounts.map((account) => {
+                  const rating = getEngagementRating(account.parsedMetrics.engagementRate);
+                  const pillClass =
+                    rating?.tone === "excellent"
+                      ? "bg-[#14251b] text-lime"
+                      : rating?.tone === "good"
+                        ? "bg-[#e3f0d3] text-green-950"
+                        : rating?.tone === "average"
+                          ? "bg-stone-200 text-stone-700"
+                          : "bg-amber-100 text-amber-900";
+
+                  return (
+                    <li
+                      className="relative overflow-hidden rounded-2xl border border-stone-200/90 bg-white p-4 shadow-[0_10px_28px_rgba(20,37,27,.04)] transition hover:border-stone-300 hover:shadow-[0_16px_38px_rgba(20,37,27,.08)]"
+                      key={account.platform}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-x-0 top-0 h-[3px] ${getPlatformAccentBarClass(account.platformLabel)}`}
+                      />
+
+                      <div className="flex items-center justify-between gap-3 border-b border-stone-100 pb-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <SocialPlatformLogo platform={account.platformLabel} size="sm" />
+                          <div className="min-w-0">
+                            <p className="truncate font-display text-[13px] font-bold text-ink">
+                              {account.platformLabel}
+                            </p>
+                            {account.handle && (
+                              <p className="mt-0.5 truncate text-[10px] text-stone-500">{account.handle}</p>
+                            )}
+                          </div>
+                        </div>
+                        {account.profileUrl && (
+                          <a
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-[#fafbf8] px-2.5 py-1 text-[9px] font-bold text-ink transition hover:border-stone-300 hover:bg-stone-100"
+                            href={account.profileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View <ArrowUpRight size={11} aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+
+                      <dl className="mt-3 grid grid-cols-2 gap-2 text-[9px]">
+                        <div className="rounded-lg border border-[#e3e8dc] bg-[#f8faf5] px-2.5 py-2">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">
+                            {getFollowerMetricLabel(account.platformLabel).toUpperCase()}
+                          </dt>
+                          <dd className="mt-0.5 font-display text-[15px] font-bold text-ink">
+                            {account.parsedMetrics.followerCount !== null && account.parsedMetrics.followerCount !== undefined
+                              ? formatCompactCount(account.parsedMetrics.followerCount)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-[#e3e8dc] bg-[#f8faf5] px-2.5 py-2">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">AVG. VIEWS</dt>
+                          <dd className="mt-0.5 font-display text-[15px] font-bold text-ink">
+                            {account.parsedMetrics.averageViews !== null && account.parsedMetrics.averageViews !== undefined
+                              ? formatCompactCount(account.parsedMetrics.averageViews)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-[#e3e8dc] bg-[#f8faf5] px-2.5 py-2">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">AVG. LIKES</dt>
+                          <dd className="mt-0.5 font-display text-[15px] font-bold text-ink">
+                            {account.parsedMetrics.averageLikes !== null && account.parsedMetrics.averageLikes !== undefined
+                              ? formatCompactCount(account.parsedMetrics.averageLikes)
+                              : "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-[#e3e8dc] bg-[#f8faf5] px-2.5 py-2">
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">ENGAGEMENT</dt>
+                          <dd className="mt-0.5 flex flex-wrap items-center gap-1 font-display text-[15px] font-bold text-ink">
+                            <span>
+                              {account.parsedMetrics.engagementRate !== null && account.parsedMetrics.engagementRate !== undefined
+                                ? formatMetricPercent(account.parsedMetrics.engagementRate)
+                                : "—"}
+                            </span>
+                            {rating && (
+                              <span className={`rounded-full px-1.5 py-0.5 font-sans text-[8px] font-bold ${pillClass}`}>
+                                {rating.label}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="mt-3 text-[10px] leading-5 text-stone-500">Add social media links to help hiring teams find your work.</p>

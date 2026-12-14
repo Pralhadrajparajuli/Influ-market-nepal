@@ -1,3 +1,5 @@
+import type { CreatorSocialMetrics } from "@/lib/social-metrics";
+
 export const CREATOR_PROFILE_STORAGE_KEY = "influ-market.creator-profile";
 export const PENDING_CREATOR_OAUTH_DRAFT_KEY = "influ-market.pending-creator-oauth-draft";
 
@@ -31,6 +33,7 @@ export type CreatorSocialAccount = {
   platform: CreatorPlatform;
   handle: string;
   profileUrl: string;
+  metrics?: CreatorSocialMetrics;
 };
 
 export type CreatorProfile = {
