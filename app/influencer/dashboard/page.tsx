@@ -7,6 +7,8 @@ import { redirect } from "next/navigation";
 import { ArrowUpRight, MapPin, PencilLine, UserRound } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
+import DeleteAccountButton from "../../components/delete-account-button";
+import ProfileVisibilityToggle from "../../components/profile-visibility-toggle";
 import SignOutButton from "../../components/sign-out-button";
 import SocialAccountVisibilityToggle from "../../components/social-account-visibility-toggle";
 import SocialPlatformLogo, { getPlatformAccentBarClass } from "../../components/social-platform-logo";
@@ -54,6 +56,7 @@ export default async function InfluencerDashboardPage() {
       bio: creatorProfiles.bio,
       contactEmail: creatorProfiles.contactEmail,
       showContactEmail: creatorProfiles.showContactEmail,
+      isPublic: creatorProfiles.isPublic,
       videoLinks: creatorProfiles.videoLinks,
       hasProfileImage: isNotNull(creatorProfiles.profileImageData),
     })
@@ -75,7 +78,13 @@ export default async function InfluencerDashboardPage() {
           <section className="relative overflow-hidden rounded-xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-6 text-white shadow-[0_24px_70px_rgba(20,35,26,.22)] sm:p-9">
             <span className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
             <div className="relative">
-              <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">YOUR CREATOR SPACE</span>
+              <div className="flex items-start justify-between gap-4">
+                <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">YOUR CREATOR SPACE</span>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <DeleteAccountButton />
+                  <SignOutButton />
+                </div>
+              </div>
               <h1 id="creator-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
                 Welcome, {session.user.name}.
               </h1>
@@ -93,9 +102,6 @@ export default async function InfluencerDashboardPage() {
               >
                 Create public profile <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
-              <div className="mt-4">
-                <SignOutButton />
-              </div>
             </div>
           </section>
           <ConversationInbox viewerUserId={session.user.id} viewerRole="influencer" />
@@ -134,23 +140,29 @@ export default async function InfluencerDashboardPage() {
       <main className="mx-auto w-full max-w-[1160px]" aria-labelledby="creator-dashboard-title">
         <header className="relative mb-6 flex flex-wrap items-end justify-between gap-5 overflow-hidden rounded-xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-6 text-white shadow-[0_24px_70px_rgba(20,35,26,.2)] sm:p-8">
           <span className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
-          <div className="relative">
-            <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">YOUR CREATOR SPACE</span>
-            <h1 id="creator-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
-              Welcome, {profile.displayName}.
-            </h1>
-            <p className="max-w-[570px] text-[12px] leading-7 text-white/65">
-              Manage your public profile and keep up with partnership messages from hiring teams.
-            </p>
+          <div className="relative flex w-full items-start justify-between gap-4">
+            <div className="pr-2">
+              <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">YOUR CREATOR SPACE</span>
+              <h1 id="creator-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
+                Welcome, {profile.displayName}.
+              </h1>
+              <p className="max-w-[570px] text-[12px] leading-7 text-white/65">
+                Manage your profile visibility and keep up with partnership messages from hiring teams.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <DeleteAccountButton />
+              <SignOutButton />
+            </div>
           </div>
           <div className="relative flex flex-wrap gap-2">
+            <ProfileVisibilityToggle isPublic={profile.isPublic} />
             <Link className="inline-flex min-h-10 items-center gap-2 rounded-md border border-white/20 bg-white/10 px-3 text-[9px] font-bold text-white transition hover:bg-white/20" href={`/influencers/${encodeURIComponent(profile.username)}`}>
-              View public profile <ArrowUpRight size={13} aria-hidden="true" />
+              Preview profile <ArrowUpRight size={13} aria-hidden="true" />
             </Link>
             <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a] transition hover:bg-white" href="/influencer/profile?edit=1">
               <PencilLine size={13} aria-hidden="true" /> Manage profile &amp; handles
             </Link>
-            <SignOutButton />
           </div>
         </header>
 
@@ -184,7 +196,9 @@ export default async function InfluencerDashboardPage() {
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-[8px] font-bold tracking-[1.5px] text-lime">YOUR PUBLIC PROFILE</p>
+                <p className="text-[8px] font-bold tracking-[1.5px] text-lime">
+                  {profile.isPublic ? "YOUR PUBLIC PROFILE" : "PRIVATE · ONLY YOU CAN SEE THIS"}
+                </p>
                 <span className="rounded-full border border-lime/25 bg-lime/15 px-3 py-1.5 text-[8px] font-bold tracking-wide text-lime">
                   {profile.contentCategory.toUpperCase()}
                 </span>

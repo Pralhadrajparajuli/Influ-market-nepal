@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { creatorProfiles } from "@/lib/db/schema";
 
@@ -12,7 +13,11 @@ const imageDataUrlPattern = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9
 export async function GET(_request: Request, { params }: RouteContext) {
   const { username } = await params;
   const [profile] = await getDatabase()
-    .select({ profileImageData: creatorProfiles.profileImageData })
+    .select({
+      userId: creatorProfiles.userId,
+      isPublic: creatorProfiles.isPublic,
+      profileImageData: creatorProfiles.profileImageData,
+    })
     .from(creatorProfiles)
     .where(sql`lower(${creatorProfiles.username}) = ${username.toLowerCase()}`)
     .limit(1);
@@ -22,6 +27,15 @@ export async function GET(_request: Request, { params }: RouteContext) {
       { error: "Creator profile image not found." },
       { status: 404, headers: { "Cache-Control": "no-store" } },
     );
+  }
+  if (!profile.isPublic) {
+    const session = await getAuth().api.getSession({ headers: _request.headers });
+    if (session?.user.id !== profile.userId) {
+      return NextResponse.json(
+        { error: "Creator profile image not found." },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
   }
 
   const match = imageDataUrlPattern.exec(profile.profileImageData);

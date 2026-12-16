@@ -59,7 +59,10 @@ const profileSchema = z.object({
 });
 
 const savedProfileResponseSchema = z.object({
-  profile: profileSchema.extend({ termsAccepted: z.boolean() }),
+  profile: profileSchema.extend({
+    termsAccepted: z.boolean(),
+    isPublic: z.boolean(),
+  }),
 });
 
 const emptyProfile: CreatorProfile = {

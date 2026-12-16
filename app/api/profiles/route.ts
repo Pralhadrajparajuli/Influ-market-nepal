@@ -35,6 +35,7 @@ const creatorProfileSchema = z.object({
   contactEmail: z.string().trim().email(),
   showContactEmail: z.boolean().optional(),
   termsAccepted: z.boolean().optional(),
+  isPublic: z.boolean().optional(),
   connectYoutubeAfterSave: z.boolean().optional(),
   profilePictureDataUrl: z.string()
     .max(2_800_000)
@@ -61,6 +62,7 @@ const brandProfileSchema = z.object({
 });
 
 const profileSchema = z.discriminatedUnion("role", [creatorProfileSchema, brandProfileSchema]);
+const profileVisibilitySchema = z.object({ isPublic: z.boolean() });
 const socialAccountVisibilitySchema = z.object({
   platform: z.enum(socialPlatforms),
   isVisible: z.boolean(),
@@ -87,6 +89,7 @@ export async function GET(request: Request) {
         contactEmail: creatorProfiles.contactEmail,
         showContactEmail: creatorProfiles.showContactEmail,
         termsAccepted: creatorProfiles.termsAccepted,
+        isPublic: creatorProfiles.isPublic,
         bio: creatorProfiles.bio,
         contentCategory: creatorProfiles.contentCategory,
         profileImageData: creatorProfiles.profileImageData,
@@ -120,6 +123,7 @@ export async function GET(request: Request) {
         contactEmail: profile.contactEmail,
         showContactEmail: profile.showContactEmail,
         termsAccepted: profile.termsAccepted,
+        isPublic: profile.isPublic,
         bio: profile.bio,
         contentCategory: profile.contentCategory,
         profilePicture: profile.profileImageData
@@ -147,7 +151,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Sign in before changing account visibility." }, { status: 401 });
   }
   if (session.user.role !== "influencer") {
-    return NextResponse.json({ error: "Only creator accounts can change social account visibility." }, { status: 403 });
+    return NextResponse.json({ error: "Only creator accounts can change profile visibility." }, { status: 403 });
   }
 
   let body: unknown;
@@ -155,6 +159,21 @@ export async function PATCH(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const profileVisibility = profileVisibilitySchema.safeParse(body);
+  if (profileVisibility.success) {
+    const [profile] = await getDatabase().update(creatorProfiles).set({
+      isPublic: profileVisibility.data.isPublic,
+      updatedAt: new Date(),
+    }).where(eq(creatorProfiles.userId, session.user.id)).returning({
+      id: creatorProfiles.id,
+    });
+    if (!profile) {
+      return NextResponse.json({ error: "Create your creator profile before changing its visibility." }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, isPublic: profileVisibility.data.isPublic });
   }
 
   const parsed = socialAccountVisibilitySchema.safeParse(body);
@@ -273,6 +292,7 @@ export async function POST(request: Request) {
         contactEmail: profile.contactEmail,
         showContactEmail: profile.showContactEmail ?? false,
         termsAccepted: profile.termsAccepted ?? false,
+        isPublic: profile.isPublic ?? true,
         profileImageData: profile.removeProfilePicture ? null : profile.profilePictureDataUrl ?? null,
         videoLinks: profile.videoLinks ?? [],
       }).onConflictDoUpdate({
@@ -286,6 +306,7 @@ export async function POST(request: Request) {
           contactEmail: profile.contactEmail,
           showContactEmail: profile.showContactEmail ?? false,
           ...(profile.termsAccepted ? { termsAccepted: true } : {}),
+          ...(profile.isPublic === undefined ? {} : { isPublic: profile.isPublic }),
           ...(profile.removeProfilePicture
             ? { profileImageData: null }
             : profile.profilePictureDataUrl === undefined

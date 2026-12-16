@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
@@ -41,9 +41,18 @@ export async function GET(request: Request) {
     })
     .from(creatorProfiles)
     .orderBy(desc(creatorProfiles.createdAt));
+  const visibilityFilter = session?.user.role === "influencer"
+    ? or(
+        eq(creatorProfiles.isPublic, true),
+        eq(creatorProfiles.userId, session.user.id),
+      )
+    : eq(creatorProfiles.isPublic, true);
   const profiles = username
-    ? await profileQuery.where(sql`lower(${creatorProfiles.username}) = ${username}`)
-    : await profileQuery;
+    ? await profileQuery.where(and(
+        sql`lower(${creatorProfiles.username}) = ${username}`,
+        visibilityFilter,
+      ))
+    : await profileQuery.where(eq(creatorProfiles.isPublic, true));
 
   const accounts = profiles.length
     ? await db

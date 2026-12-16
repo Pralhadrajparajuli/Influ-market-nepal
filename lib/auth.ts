@@ -51,6 +51,7 @@ function createAuth() {
       },
     },
     user: {
+      deleteUser: { enabled: true },
       additionalFields: {
         role: {
           type: ["influencer", "brand"],

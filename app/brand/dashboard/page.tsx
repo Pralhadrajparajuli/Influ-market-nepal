@@ -6,6 +6,7 @@ import { MapPin } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
 import CreatorMarketplace from "../../components/creator-marketplace";
+import DeleteAccountButton from "../../components/delete-account-button";
 import SignOutButton from "../../components/sign-out-button";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
@@ -46,7 +47,10 @@ export default async function BrandDashboardPage({
               <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
                 BRAND & HIRING SPACE
               </span>
-              <SignOutButton />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <DeleteAccountButton />
+                <SignOutButton />
+              </div>
             </div>
             <h1 id="brand-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
               Welcome, {profile?.companyName ?? session.user.name}.

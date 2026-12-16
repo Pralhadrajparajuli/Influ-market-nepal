@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { CreatorPlatform, CreatorProfile } from "../../components/creator-profile-data";
 import { marketplaceCreators } from "../../components/creator-marketplace-data";
 import CreatorPublicProfile from "../../components/creator-public-profile";
@@ -46,6 +46,8 @@ export default async function InfluencerPublicProfilePage({
   const [profile] = await db
     .select({
       id: creatorProfiles.id,
+      userId: creatorProfiles.userId,
+      isPublic: creatorProfiles.isPublic,
       username: creatorProfiles.username,
       displayName: creatorProfiles.displayName,
       location: creatorProfiles.location,
@@ -59,6 +61,8 @@ export default async function InfluencerPublicProfilePage({
     .from(creatorProfiles)
     .where(sql`lower(${creatorProfiles.username}) = ${username.toLowerCase()}`)
     .limit(1);
+
+  if (profile && !profile.isPublic && profile.userId !== session?.user.id) notFound();
 
   let initialProfile: CreatorProfile | undefined;
   if (profile) {

@@ -92,9 +92,10 @@ export async function POST(request: Request) {
     const db = getDatabase();
     const [[brandProfile], [creatorProfile]] = await Promise.all([
       db.select({ id: brandProfiles.id }).from(brandProfiles).where(eq(brandProfiles.userId, session.user.id)).limit(1),
-      db.select({ id: creatorProfiles.id }).from(creatorProfiles).where(
+      db.select({ id: creatorProfiles.id }).from(creatorProfiles).where(and(
         sql`lower(${creatorProfiles.username}) = ${parsed.data.creatorUsername}`,
-      ).limit(1),
+        eq(creatorProfiles.isPublic, true),
+      )).limit(1),
     ]);
 
     if (!brandProfile) {

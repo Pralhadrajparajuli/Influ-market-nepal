@@ -89,6 +89,7 @@ export const creatorProfiles = pgTable(
     profileImageData: text("profile_image_data"),
     videoLinks: jsonb("video_links").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     termsAccepted: boolean("terms_accepted").notNull().default(false),
+    isPublic: boolean("is_public").notNull().default(true),
     createdAt: timestampColumn("created_at").notNull().defaultNow(),
     updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
   },
