@@ -6,6 +6,7 @@ import { MapPin } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
 import CreatorMarketplace from "../../components/creator-marketplace";
+import SignOutButton from "../../components/sign-out-button";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { brandProfiles } from "@/lib/db/schema";
@@ -41,9 +42,12 @@ export default async function BrandDashboardPage({
           <div className="pointer-events-none absolute -right-20 -top-24 size-80 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
           <div className="pointer-events-none absolute -bottom-28 right-[28%] size-56 rounded-full bg-[#9c7aa8]/15 blur-3xl" aria-hidden="true" />
           <div className="relative">
-            <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
-              BRAND & HIRING SPACE
-            </span>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
+                BRAND & HIRING SPACE
+              </span>
+              <SignOutButton />
+            </div>
             <h1 id="brand-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
               Welcome, {profile?.companyName ?? session.user.name}.
             </h1>

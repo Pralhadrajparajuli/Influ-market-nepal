@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Send } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { formControlClassName } from "./tailwind-classes";
 import { z } from "zod";
 
 const chatMessageSchema = z.object({
@@ -157,7 +158,7 @@ export default function CreatorChat({ conversationId, viewerUserId }: CreatorCha
         <form className="flex items-end gap-2" noValidate onSubmit={handleSubmit(onSubmit)}>
           <label className="sr-only" htmlFor="chat-message">Write a message</label>
           <textarea
-            className="market-form-control min-h-12 flex-1 resize-y"
+            className={`${formControlClassName} min-h-12 flex-1 resize-y`}
             id="chat-message"
             placeholder="Write a message..."
             rows={1}

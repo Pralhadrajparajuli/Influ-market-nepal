@@ -39,11 +39,6 @@ const AVERAGE_LIKES_METRIC_KEYS = new Set([
   "likesperpost",
 ]);
 
-const ENGAGEMENT_RATE_METRIC_KEYS = new Set([
-  "engagementrate",
-  "engagement",
-]);
-
 function normalizeMetricKey(key: string) {
   return key.toLowerCase().replace(/[_\s-]/g, "");
 }
@@ -61,19 +56,6 @@ export function parseMetricNumber(value: unknown): number | null {
   return null;
 }
 
-export function parseMetricDecimal(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) && value >= 0 ? Number(value.toFixed(2)) : null;
-  }
-  if (typeof value === "string") {
-    const cleaned = value.trim().replaceAll(",", "").replace("%", "");
-    if (!cleaned) return null;
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) && parsed >= 0 ? Number(parsed.toFixed(2)) : null;
-  }
-  return null;
-}
-
 function findMetricValue(
   metrics: StoredSocialMetrics | null | undefined,
   acceptedKeys: Set<string>,
@@ -83,21 +65,22 @@ function findMetricValue(
 }
 
 export function calculateEngagementRate(
-  followerCount: number | null,
+  averageViews: number | null,
   averageLikes: number | null,
 ): number | null {
-  if (followerCount === null || followerCount <= 0 || averageLikes === null || averageLikes < 0) {
+  if (averageViews === null || averageViews <= 0 || averageLikes === null || averageLikes < 0) {
     return null;
   }
-  return Number(((averageLikes / followerCount) * 100).toFixed(2));
+  return Number(((averageLikes / averageViews) * 100).toFixed(2));
 }
 
-export function parseSocialMetrics(metrics?: StoredSocialMetrics | null): CreatorSocialMetrics {
+export function parseSocialMetrics(
+  metrics?: StoredSocialMetrics | null,
+): CreatorSocialMetrics {
   const followerCount = parseMetricNumber(findMetricValue(metrics, FOLLOWER_METRIC_KEYS));
   const averageViews = parseMetricNumber(findMetricValue(metrics, AVERAGE_VIEWS_METRIC_KEYS));
   const averageLikes = parseMetricNumber(findMetricValue(metrics, AVERAGE_LIKES_METRIC_KEYS));
-  const storedEngagement = parseMetricDecimal(findMetricValue(metrics, ENGAGEMENT_RATE_METRIC_KEYS));
-  const engagementRate = storedEngagement ?? calculateEngagementRate(followerCount, averageLikes);
+  const engagementRate = calculateEngagementRate(averageViews, averageLikes);
 
   return {
     followerCount,
@@ -116,7 +99,7 @@ export function buildStoredSocialMetrics(input: {
   const followerCount = parseMetricNumber(input.followerCount);
   const averageViews = parseMetricNumber(input.averageViews);
   const averageLikes = parseMetricNumber(input.averageLikes);
-  const engagementRate = calculateEngagementRate(followerCount, averageLikes);
+  const engagementRate = calculateEngagementRate(averageViews, averageLikes);
 
   const stored: StoredSocialMetrics = {};
   if (followerCount !== null) {
@@ -134,7 +117,9 @@ export function buildStoredSocialMetrics(input: {
 }
 
 export function summarizeCreatorMetrics(
-  accounts: ReadonlyArray<{ metrics?: CreatorSocialMetrics | StoredSocialMetrics | null }>,
+  accounts: ReadonlyArray<{
+    metrics?: CreatorSocialMetrics | StoredSocialMetrics | null;
+  }>,
 ): AggregatedCreatorMetrics {
   const parsed = accounts.map((account) => {
     const raw = account.metrics;
@@ -148,8 +133,7 @@ export function summarizeCreatorMetrics(
       const followerCount = typed.followerCount ?? null;
       const averageViews = typed.averageViews ?? null;
       const averageLikes = typed.averageLikes ?? null;
-      const engagementRate =
-        calculateEngagementRate(followerCount, averageLikes) ?? typed.engagementRate ?? null;
+      const engagementRate = calculateEngagementRate(averageViews, averageLikes);
       return { followerCount, averageViews, averageLikes, engagementRate };
     }
     return parseSocialMetrics(raw as StoredSocialMetrics | null | undefined);
@@ -193,6 +177,10 @@ export function summarizeCreatorMetrics(
 
 export function getFollowerMetricLabel(platform: string) {
   return platform.toLowerCase() === "youtube" ? "Subscribers" : "Followers";
+}
+
+export function getEngagementMetricLabel() {
+  return "Engagement / views";
 }
 
 export function formatCompactCount(value: number | null | undefined) {

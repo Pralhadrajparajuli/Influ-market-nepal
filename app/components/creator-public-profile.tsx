@@ -16,6 +16,7 @@ import {
 import {
   formatCompactCount,
   formatMetricPercent,
+  getEngagementMetricLabel,
   getEngagementRating,
   getFollowerMetricLabel,
 } from "@/lib/social-metrics";
@@ -397,7 +398,7 @@ export default function CreatorPublicProfile({
                             </div>
                             <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
                               <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
-                                ENGAGEMENT RATE
+                                {getEngagementMetricLabel().toUpperCase()}
                               </dt>
                               <dd className="mt-1 flex flex-wrap items-center gap-2 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
                                 <span>

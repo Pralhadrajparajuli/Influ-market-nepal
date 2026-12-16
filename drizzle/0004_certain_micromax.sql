@@ -1,0 +1,1 @@
+ALTER TABLE "social_accounts" ADD COLUMN "is_visible" boolean DEFAULT true NOT NULL;

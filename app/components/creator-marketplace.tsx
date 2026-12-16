@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -21,6 +22,7 @@ import {
 import { marketplaceCreators, type MarketplaceCreator } from "./creator-marketplace-data";
 import { creatorPlatforms } from "./creator-profile-data";
 import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
+import { formControlClassName } from "./tailwind-classes";
 
 const socialMetricsSchema = z.object({
   followerCount: z.number().nullable().optional(),
@@ -192,7 +194,7 @@ export default function CreatorMarketplace() {
           <span className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={14} aria-hidden="true" />
             <input
-              className="market-form-control pl-10 font-normal"
+              className={`${formControlClassName} pl-10 font-normal`}
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -202,19 +204,19 @@ export default function CreatorMarketplace() {
         </label>
         <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
           Content category
-          <select className="market-form-control font-normal" value={contentCategory} onChange={(event) => setContentCategory(event.target.value)}>
+          <select className={`${formControlClassName} font-normal`} value={contentCategory} onChange={(event) => setContentCategory(event.target.value)}>
             {contentCategories.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
           Platform
-          <select className="market-form-control font-normal" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+          <select className={`${formControlClassName} font-normal`} value={platform} onChange={(event) => setPlatform(event.target.value)}>
             {platforms.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
           Minimum followers
-          <select className="market-form-control font-normal" value={minimumFollowers} onChange={(event) => setMinimumFollowers(event.target.value)}>
+          <select className={`${formControlClassName} font-normal`} value={minimumFollowers} onChange={(event) => setMinimumFollowers(event.target.value)}>
             <option value="0">Any audience size</option>
             <option value="50000">50K+</option>
             <option value="100000">100K+</option>
@@ -271,12 +273,20 @@ export default function CreatorMarketplace() {
               <article key={creator.username} className={`flex flex-col overflow-hidden rounded-xl border bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)] ${canView ? "border-stone-200" : "border-stone-200/70"}`}>
                 <div className="relative h-[170px] overflow-hidden bg-stone-100">
                   {canView && creator.profilePicture ? (
-                    <div
-                      className="absolute inset-0 bg-cover bg-center"
-                      role="img"
-                      aria-label={`${creator.displayName} profile picture`}
-                      style={{ backgroundImage: `linear-gradient(180deg, transparent 45%, rgba(21,22,25,.72)), url("${creator.profilePicture}")` }}
-                    />
+                    <div className="absolute inset-0">
+                      <Image
+                        src={creator.profilePicture}
+                        alt={`${creator.displayName} profile picture`}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        unoptimized
+                        className="object-cover object-center"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[rgba(21,22,25,.72)]"
+                      />
+                    </div>
                   ) : canView ? (
                     <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-stone-100 to-stone-200">
                       <span className="grid size-16 place-items-center rounded-full border border-stone-300 bg-white text-stone-400">

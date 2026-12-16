@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { CreatorPlatform, CreatorProfile } from "../../components/creator-profile-data";
@@ -70,7 +70,10 @@ export default async function InfluencerPublicProfilePage({
         metrics: socialAccounts.metrics,
       })
       .from(socialAccounts)
-      .where(eq(socialAccounts.creatorProfileId, profile.id));
+      .where(and(
+        eq(socialAccounts.creatorProfileId, profile.id),
+        eq(socialAccounts.isVisible, true),
+      ));
 
     initialProfile = {
       username: profile.username,

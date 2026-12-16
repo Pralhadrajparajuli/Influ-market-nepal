@@ -139,6 +139,7 @@ export const socialAccounts = pgTable(
     handle: text("handle").notNull().default(""),
     displayName: text("display_name"),
     profileUrl: text("profile_url").notNull().default(""),
+    isVisible: boolean("is_visible").notNull().default(true),
     avatarUrl: text("avatar_url"),
     metrics: jsonb("metrics").$type<Record<string, string | number | null>>().notNull().default(sql`'{}'::jsonb`),
     lastSyncedAt: timestampColumn("last_synced_at"),

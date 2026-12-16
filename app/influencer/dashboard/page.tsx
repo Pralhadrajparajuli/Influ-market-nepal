@@ -7,6 +7,8 @@ import { redirect } from "next/navigation";
 import { ArrowUpRight, MapPin, PencilLine, UserRound } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
+import SignOutButton from "../../components/sign-out-button";
+import SocialAccountVisibilityToggle from "../../components/social-account-visibility-toggle";
 import SocialPlatformLogo, { getPlatformAccentBarClass } from "../../components/social-platform-logo";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
@@ -14,6 +16,7 @@ import { creatorProfiles, socialAccounts } from "@/lib/db/schema";
 import {
   formatCompactCount,
   formatMetricPercent,
+  getEngagementMetricLabel,
   getEngagementRating,
   getFollowerMetricLabel,
   parseSocialMetrics,
@@ -90,6 +93,9 @@ export default async function InfluencerDashboardPage() {
               >
                 Create public profile <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
+              <div className="mt-4">
+                <SignOutButton />
+              </div>
             </div>
           </section>
           <ConversationInbox viewerUserId={session.user.id} viewerRole="influencer" />
@@ -103,6 +109,7 @@ export default async function InfluencerDashboardPage() {
       platform: socialAccounts.platform,
       handle: socialAccounts.handle,
       profileUrl: socialAccounts.profileUrl,
+      isVisible: socialAccounts.isVisible,
       metrics: socialAccounts.metrics,
     })
     .from(socialAccounts)
@@ -143,6 +150,7 @@ export default async function InfluencerDashboardPage() {
             <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a] transition hover:bg-white" href="/influencer/profile?edit=1">
               <PencilLine size={13} aria-hidden="true" /> Manage profile &amp; handles
             </Link>
+            <SignOutButton />
           </div>
         </header>
 
@@ -254,16 +262,22 @@ export default async function InfluencerDashboardPage() {
                             )}
                           </div>
                         </div>
-                        {account.profileUrl && (
-                          <a
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-[#fafbf8] px-2.5 py-1 text-[9px] font-bold text-ink transition hover:border-stone-300 hover:bg-stone-100"
-                            href={account.profileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            View <ArrowUpRight size={11} aria-hidden="true" />
-                          </a>
-                        )}
+                        <div className="flex shrink-0 flex-col items-end gap-2">
+                          <SocialAccountVisibilityToggle
+                            platform={account.platformLabel}
+                            isVisible={account.isVisible}
+                          />
+                          {account.profileUrl && (
+                            <a
+                              className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-[#fafbf8] px-2.5 py-1 text-[9px] font-bold text-ink transition hover:border-stone-300 hover:bg-stone-100"
+                              href={account.profileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              View <ArrowUpRight size={11} aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
                       </div>
 
                       <dl className="mt-3 grid grid-cols-2 gap-2 text-[9px]">
@@ -294,7 +308,9 @@ export default async function InfluencerDashboardPage() {
                           </dd>
                         </div>
                         <div className="rounded-lg border border-[#e3e8dc] bg-[#f8faf5] px-2.5 py-2">
-                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">ENGAGEMENT</dt>
+                          <dt className="text-[8px] font-bold tracking-wide text-stone-500">
+                            {getEngagementMetricLabel().toUpperCase()}
+                          </dt>
                           <dd className="mt-0.5 flex flex-wrap items-center gap-1 font-display text-[15px] font-bold text-ink">
                             <span>
                               {account.parsedMetrics.engagementRate !== null && account.parsedMetrics.engagementRate !== undefined

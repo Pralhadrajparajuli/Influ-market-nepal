@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -19,6 +20,7 @@ import {
   PENDING_CREATOR_OAUTH_DRAFT_KEY,
 } from "./creator-profile-data";
 import AuthShell from "./auth-shell";
+import { fileInputClassName, formCheckboxClassName, formControlClassName } from "./tailwind-classes";
 
 const socialPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
 type SocialPlatform = (typeof socialPlatforms)[number];
@@ -212,7 +214,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
     remove: removeVideoLink,
   } = useFieldArray({ control, name: "videoLinks" });
   const selectedPlatforms = watch("socialProfiles");
-  const inputClassName = "market-form-control";
+  const inputClassName = formControlClassName;
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("complete") !== "profile") return;
@@ -541,7 +543,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                   {errors.bio && <span className="text-[9px] text-red-700" id="creator-bio-error">{errors.bio.message}</span>}
                 </div>
                 <label className="flex items-start gap-2.5 text-[10px] leading-5 text-stone-500 sm:col-span-2">
-                  <input className="market-form-checkbox mt-1" type="checkbox" {...register("showContactEmail")} />
+                  <input className={`${formCheckboxClassName} mt-1`} type="checkbox" {...register("showContactEmail")} />
                   <span>Show my account email as the collaboration contact on my public profile.</span>
                 </label>
               </>
@@ -581,7 +583,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                     const isSelected = selectedPlatforms.some((selected) => selected.platform === platform);
                     return (
                       <label key={platform} className={`flex min-h-[46px] cursor-pointer items-center gap-2 rounded border px-3 text-[10px] font-semibold transition ${isSelected ? "border-green-700 bg-lime/20 text-green-950" : "border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-400"}`}>
-                        <input className="market-form-checkbox" type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
+                        <input className={formCheckboxClassName} type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
                         {platform}
                       </label>
                     );
@@ -666,11 +668,19 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
                   <label className="text-[10px] font-bold text-stone-700" htmlFor="profile-picture">Profile picture</label>
                   <div className="flex min-h-[92px] items-center gap-3 rounded border border-dashed border-stone-300 bg-stone-50 p-3">
                     {profilePreviewUrl ? (
-                      <div className="size-16 shrink-0 rounded-full bg-cover bg-center" role="img" aria-label="Selected profile picture preview" style={{ backgroundImage: `url("${profilePreviewUrl}")` }} />
+                      <div className="relative size-16 shrink-0 overflow-hidden rounded-full">
+                        <Image
+                          src={profilePreviewUrl}
+                          alt="Selected profile picture preview"
+                          fill
+                          unoptimized
+                          className="object-cover"
+                        />
+                      </div>
                     ) : (
                       <span className="grid size-16 shrink-0 place-items-center rounded-full bg-lime/20 text-green-900"><Upload size={19} aria-hidden="true" /></span>
                     )}
-                    <input ref={profilePictureInputRef} className="market-file-control" id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleProfilePictureChange} />
+                    <input ref={profilePictureInputRef} className={fileInputClassName} id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleProfilePictureChange} />
                   </div>
                   {profilePreviewUrl && (
                     <button className="self-start text-[9px] font-semibold text-red-700 hover:underline" type="button" onClick={removeSelectedProfilePicture}>
@@ -711,7 +721,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
           {!isOAuthCompletion && (
             <>
               <label className="mt-4 flex items-start gap-2.5 text-[10px] leading-5 text-stone-500">
-                <input className="market-form-checkbox mt-1" type="checkbox" {...register("terms")} />
+                <input className={`${formCheckboxClassName} mt-1`} type="checkbox" {...register("terms")} />
                 <span>I agree to the Influ Market terms and understand my account and profile details will be saved.</span>
               </label>
               {errors.terms && <p className="mt-1 text-[9px] text-red-700">{errors.terms.message}</p>}

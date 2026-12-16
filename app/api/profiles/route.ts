@@ -3,8 +3,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, creatorProfiles, socialAccounts, user } from "@/lib/db/schema";
+import {
+  brandProfiles,
+  creatorProfiles,
+  socialAccounts,
+  socialConnections,
+  user,
+} from "@/lib/db/schema";
 import { buildStoredSocialMetrics, parseSocialMetrics } from "@/lib/social-metrics";
+import { getYoutubeChannelLookup } from "@/lib/youtube-oauth";
 
 const socialPlatforms = ["YouTube", "Facebook", "Instagram", "TikTok"] as const;
 
@@ -37,8 +44,9 @@ const creatorProfileSchema = z.object({
     platform: z.enum(socialPlatforms),
     handle: z.string().trim().max(100).optional(),
     url: z.string().url(),
+    isVisible: z.boolean().optional(),
     metrics: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).optional(),
-  })).min(1),
+  })),
   videoLinks: z.array(z.string().url()).max(20).optional(),
 });
 
@@ -52,6 +60,10 @@ const brandProfileSchema = z.object({
 });
 
 const profileSchema = z.discriminatedUnion("role", [creatorProfileSchema, brandProfileSchema]);
+const socialAccountVisibilitySchema = z.object({
+  platform: z.enum(socialPlatforms),
+  isVisible: z.boolean(),
+});
 
 function isDuplicateKeyError(error: unknown) {
   return error instanceof Error && /duplicate key|unique constraint/i.test(error.message);
@@ -92,6 +104,8 @@ export async function GET(request: Request) {
         platform: socialAccounts.platform,
         handle: socialAccounts.handle,
         profileUrl: socialAccounts.profileUrl,
+        connectionId: socialAccounts.connectionId,
+        isVisible: socialAccounts.isVisible,
         metrics: socialAccounts.metrics,
       })
       .from(socialAccounts)
@@ -115,6 +129,8 @@ export async function GET(request: Request) {
           platform: formatSocialPlatform(account.platform),
           handle: account.handle,
           profileUrl: account.profileUrl,
+          isConnected: account.connectionId !== null,
+          isVisible: account.isVisible,
           metrics: parseSocialMetrics(account.metrics),
         })),
       },
@@ -122,6 +138,51 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({ error: "Only creator accounts can edit this profile." }, { status: 403 });
+}
+
+export async function PATCH(request: Request) {
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  if (!session) {
+    return NextResponse.json({ error: "Sign in before changing account visibility." }, { status: 401 });
+  }
+  if (session.user.role !== "influencer") {
+    return NextResponse.json({ error: "Only creator accounts can change social account visibility." }, { status: 403 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const parsed = socialAccountVisibilitySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Social account visibility details are invalid." }, { status: 400 });
+  }
+
+  const db = getDatabase();
+  const [profile] = await db
+    .select({ id: creatorProfiles.id })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.userId, session.user.id))
+    .limit(1);
+  if (!profile) {
+    return NextResponse.json({ error: "Create your creator profile before changing account visibility." }, { status: 404 });
+  }
+
+  const [account] = await db.update(socialAccounts).set({
+    isVisible: parsed.data.isVisible,
+    updatedAt: new Date(),
+  }).where(and(
+    eq(socialAccounts.creatorProfileId, profile.id),
+    eq(socialAccounts.platform, parsed.data.platform.toLowerCase()),
+  )).returning({ id: socialAccounts.id });
+  if (!account) {
+    return NextResponse.json({ error: "That social account was not found on your profile." }, { status: 404 });
+  }
+
+  return NextResponse.json({ success: true });
 }
 
 export async function POST(request: Request) {
@@ -154,8 +215,34 @@ export async function POST(request: Request) {
         .from(creatorProfiles)
         .where(eq(creatorProfiles.userId, session.user.id))
         .limit(1);
+      if (!existingProfile && profile.socialProfiles.length === 0) {
+        return NextResponse.json({ error: "Select at least one social platform before creating your profile." }, { status: 400 });
+      }
+      let connectedYoutubeChannelId: string | null = null;
       if (!existingProfile && profile.termsAccepted !== true) {
         return NextResponse.json({ error: "Accept the terms before creating your public profile." }, { status: 400 });
+      }
+      if (existingProfile) {
+        const [youtubeConnection] = await db
+          .select({ externalAccountId: socialConnections.externalAccountId })
+          .from(socialConnections)
+          .where(and(
+            eq(socialConnections.creatorProfileId, existingProfile.id),
+            eq(socialConnections.provider, "youtube"),
+          ))
+          .limit(1);
+        connectedYoutubeChannelId = youtubeConnection?.externalAccountId ?? null;
+        const submittedYoutube = profile.socialProfiles.find(
+          (socialProfile) => socialProfile.platform === "YouTube",
+        );
+        if (youtubeConnection && submittedYoutube) {
+          const submittedChannel = getYoutubeChannelLookup(submittedYoutube.url);
+          if (submittedChannel?.parameter !== "id" || submittedChannel.value !== youtubeConnection.externalAccountId) {
+            return NextResponse.json({
+              error: "Your YouTube profile link must match the channel connected to your account.",
+            }, { status: 400 });
+          }
+        }
       }
 
       const [savedProfile] = await db.insert(creatorProfiles).values({
@@ -196,13 +283,25 @@ export async function POST(request: Request) {
       }
 
       const platforms = profile.socialProfiles.map((socialProfile) => socialProfile.platform.toLowerCase());
-      await db.delete(socialAccounts).where(and(
-        eq(socialAccounts.creatorProfileId, savedProfile.id),
-        notInArray(socialAccounts.platform, platforms),
-      ));
+      if (platforms.length > 0) {
+        await db.delete(socialAccounts).where(and(
+          eq(socialAccounts.creatorProfileId, savedProfile.id),
+          notInArray(socialAccounts.platform, platforms),
+        ));
+      } else {
+        await db.delete(socialAccounts)
+          .where(eq(socialAccounts.creatorProfileId, savedProfile.id));
+      }
+      if (!platforms.includes("youtube")) {
+        await db.delete(socialConnections).where(and(
+          eq(socialConnections.creatorProfileId, savedProfile.id),
+          eq(socialConnections.provider, "youtube"),
+        ));
+      }
 
       const socialStatements = profile.socialProfiles.map((socialProfile) => {
-        const parsedIncoming = socialProfile.metrics
+        const isVerifiedYoutube = socialProfile.platform === "YouTube" && connectedYoutubeChannelId !== null;
+        const parsedIncoming = socialProfile.metrics && !isVerifiedYoutube
           ? parseSocialMetrics(socialProfile.metrics)
           : null;
         const normalizedMetrics = parsedIncoming
@@ -222,18 +321,23 @@ export async function POST(request: Request) {
           platform: socialProfile.platform.toLowerCase(),
           handle: socialProfile.handle ?? "",
           profileUrl: socialProfile.url,
+          isVisible: socialProfile.isVisible ?? true,
           metrics: normalizedMetrics ?? {},
         }).onConflictDoUpdate({
           target: [socialAccounts.creatorProfileId, socialAccounts.platform],
           set: {
             handle: socialProfile.handle ?? "",
             profileUrl: socialProfile.url,
+            isVisible: socialProfile.isVisible ?? true,
             ...(normalizedMetrics !== undefined ? { metrics: normalizedMetrics } : {}),
             updatedAt: new Date(),
           },
         });
       });
-      await db.batch([socialStatements[0], ...socialStatements.slice(1)]);
+      const [firstSocialStatement, ...remainingSocialStatements] = socialStatements;
+      if (firstSocialStatement) {
+        await db.batch([firstSocialStatement, ...remainingSocialStatements]);
+      }
     } else {
       const profile = parsed.data;
       await db.insert(brandProfiles).values({

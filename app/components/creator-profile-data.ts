@@ -33,6 +33,8 @@ export type CreatorSocialAccount = {
   platform: CreatorPlatform;
   handle: string;
   profileUrl: string;
+  isConnected?: boolean;
+  isVisible?: boolean;
   metrics?: CreatorSocialMetrics;
 };
 

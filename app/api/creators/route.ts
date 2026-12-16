@@ -1,4 +1,4 @@
-import { desc, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
@@ -55,7 +55,10 @@ export async function GET(request: Request) {
           metrics: socialAccounts.metrics,
         })
         .from(socialAccounts)
-        .where(inArray(socialAccounts.creatorProfileId, profiles.map((profile) => profile.id)))
+        .where(and(
+          inArray(socialAccounts.creatorProfileId, profiles.map((profile) => profile.id)),
+          eq(socialAccounts.isVisible, true),
+        ))
     : [];
 
   const creators = profiles.map((profile) => {

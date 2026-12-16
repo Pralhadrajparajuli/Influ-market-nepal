@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowRight, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
@@ -11,11 +12,13 @@ import {
   buildStoredSocialMetrics,
   calculateEngagementRate,
   formatMetricPercent,
+  getEngagementMetricLabel,
   getEngagementRating,
   getFollowerMetricLabel,
   parseMetricNumber,
 } from "@/lib/social-metrics";
 import SocialPlatformLogo from "./social-platform-logo";
+import { formCheckboxClassName, formControlClassName } from "./tailwind-classes";
 import {
   CREATOR_PROFILE_STORAGE_KEY,
   creatorContentCategories,
@@ -37,6 +40,8 @@ const socialAccountSchema = z.object({
   platform: z.enum(creatorPlatforms),
   handle: z.string().trim().min(1, "Enter your social media name or username.").max(80, "Keep names under 80 characters."),
   profileUrl: z.string().url("Enter a valid profile URL.").or(z.literal("")),
+  isConnected: z.boolean().optional(),
+  isVisible: z.boolean().optional(),
   metrics: socialMetricsSchema.optional(),
 });
 
@@ -49,7 +54,7 @@ const profileSchema = z.object({
   bio: z.string().trim().min(1, "Add a short bio.").max(500, "Bio must be 500 characters or fewer."),
   contentCategory: z.string().trim().min(1, "Enter your content category.").max(80, "Category must be 80 characters or fewer."),
   profilePicture: z.string().max(2_800_000, "Choose an image up to 2 MB."),
-  socialAccounts: z.array(socialAccountSchema).min(1, "Select at least one social platform."),
+  socialAccounts: z.array(socialAccountSchema),
   videoLinks: z.array(z.string().url()).max(20).optional(),
 });
 
@@ -93,6 +98,11 @@ export default function InfluencerProfileBuilder() {
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [fetchingMetricsFor, setFetchingMetricsFor] = useState<string | null>(null);
+  const [youtubeFetchNotice, setYoutubeFetchNotice] = useState<{
+    message: string;
+    tone: "error" | "success";
+  } | null>(null);
   const [shouldRemoveProfilePicture, setShouldRemoveProfilePicture] = useState(false);
   const profilePictureInputRef = useRef<HTMLInputElement>(null);
   const {
@@ -111,7 +121,7 @@ export default function InfluencerProfileBuilder() {
   const { fields, append, remove } = useFieldArray({ control, name: "socialAccounts" });
   const socialAccounts = watch("socialAccounts");
   const profilePicture = watch("profilePicture");
-  const inputClassName = "market-form-control";
+  const inputClassName = formControlClassName;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -119,6 +129,20 @@ export default function InfluencerProfileBuilder() {
     const creating = params.get("create") === "1";
     const oauthCompletion = params.get("complete") === "profile";
     const savePendingPhoto = params.get("savePendingPhoto") === "1";
+    const youtubeStatus = params.get("youtube");
+    const youtubeNotices: Record<string, string> = {
+      connected: "YouTube is connected. Your channel username and link are filled in; you can now fetch metrics.",
+      no_channel: "The Google account you authorized doesn’t have a YouTube channel to connect.",
+      cancelled: "YouTube connection was cancelled.",
+      state_expired: "The YouTube connection expired. Please try again.",
+      profile_required: "Save your creator profile before connecting YouTube.",
+      reconnect: "Reconnect YouTube and grant offline access to keep metrics updated.",
+      setup_required: "YouTube verification is not available yet. Please try again later.",
+      failed: "We couldn’t verify the YouTube channel. Please try connecting again.",
+    };
+    if (youtubeStatus && youtubeNotices[youtubeStatus]) {
+      setNotice(youtubeNotices[youtubeStatus]);
+    }
     setIsEditMode(editing);
     setIsOAuthCompletion(oauthCompletion);
     setIsCreateAccountProfile(creating);
@@ -280,10 +304,11 @@ export default function InfluencerProfileBuilder() {
                       contactEmail: accountProfile.contactEmail,
                       showContactEmail: accountProfile.showContactEmail,
                       profilePictureDataUrl: photoDataUrl,
-                      socialProfiles: accountProfile.socialAccounts.map(({ platform, handle, profileUrl, metrics }) => ({
+                      socialProfiles: accountProfile.socialAccounts.map(({ platform, handle, profileUrl, metrics, isVisible }) => ({
                         platform,
                         handle,
                         url: profileUrl,
+                        isVisible: isVisible ?? true,
                         ...(metrics
                           ? {
                               metrics: buildStoredSocialMetrics({
@@ -345,6 +370,8 @@ export default function InfluencerProfileBuilder() {
         platform,
         handle: "",
         profileUrl: "",
+        isConnected: false,
+        isVisible: true,
         metrics: {
           followerCount: null,
           averageViews: null,
@@ -352,6 +379,72 @@ export default function InfluencerProfileBuilder() {
           engagementRate: null,
         },
       });
+    }
+  }
+
+  async function fetchYoutubeMetrics(index: number, fieldId: string) {
+    setFetchingMetricsFor(fieldId);
+    setYoutubeFetchNotice(null);
+    try {
+      const response = await fetch("/api/youtube/metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const result: unknown = await response.json();
+      const responseSchema = z.object({
+        channel: z.object({
+          handle: z.string(),
+          profileUrl: z.string().url(),
+        }),
+        metrics: z.object({
+          followerCount: z.number().nullable(),
+          averageViews: z.number().nullable(),
+          averageLikes: z.number().nullable(),
+        }),
+        error: z.string().optional(),
+      });
+      const parsed = responseSchema.safeParse(result);
+      if (!response.ok || !parsed.success) {
+        const errorMessage =
+          typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+            ? result.error
+            : "YouTube metrics could not be loaded. Check the channel link and try again.";
+        setYoutubeFetchNotice({ message: errorMessage, tone: "error" });
+        return;
+      }
+
+      setValue(`socialAccounts.${index}.handle`, parsed.data.channel.handle, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue(`socialAccounts.${index}.profileUrl`, parsed.data.channel.profileUrl, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue(`socialAccounts.${index}.metrics.followerCount`, parsed.data.metrics.followerCount, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue(`socialAccounts.${index}.metrics.averageViews`, parsed.data.metrics.averageViews, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue(`socialAccounts.${index}.metrics.averageLikes`, parsed.data.metrics.averageLikes, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setYoutubeFetchNotice({
+        message: "Metrics were refreshed from your verified YouTube channel.",
+        tone: "success",
+      });
+    } catch (error) {
+      console.error("YouTube metrics request failed.", error);
+      setYoutubeFetchNotice({
+        message: "YouTube metrics could not be loaded. Check your connection and try again.",
+        tone: "error",
+      });
+    } finally {
+      setFetchingMetricsFor(null);
     }
   }
 
@@ -416,6 +509,11 @@ export default function InfluencerProfileBuilder() {
       return;
     }
 
+    if (!isEditMode && values.socialAccounts.length === 0) {
+      setNotice("Add at least one social account before creating your profile.");
+      return;
+    }
+
     const invalidSocialIndex = values.socialAccounts.findIndex(
       (account) => !account.handle.trim() || !z.string().url().safeParse(account.profileUrl).success,
     );
@@ -455,6 +553,7 @@ export default function InfluencerProfileBuilder() {
             platform: account.platform,
             handle: account.handle,
             url: account.profileUrl,
+            isVisible: account.isVisible ?? true,
             metrics: buildStoredSocialMetrics({
               platform: account.platform,
               followerCount: account.metrics?.followerCount,
@@ -555,7 +654,7 @@ export default function InfluencerProfileBuilder() {
             {errors.bio && <span className="text-[9px] text-red-700" id="profile-bio-error">{errors.bio.message}</span>}
           </div>
           <label className="flex items-start gap-2.5 text-[10px] leading-5 text-stone-500 sm:col-span-2">
-            <input className="market-form-checkbox mt-1" type="checkbox" {...register("showContactEmail")} />
+            <input className={`${formCheckboxClassName} mt-1`} type="checkbox" {...register("showContactEmail")} />
             <span>Show this collaboration email on my public profile. Uncheck to keep it private.</span>
           </label>
         </fieldset>
@@ -570,7 +669,7 @@ export default function InfluencerProfileBuilder() {
               const isSelected = socialAccounts.some((account) => account.platform === platform);
               return (
                 <label key={platform} className={`flex min-h-[42px] cursor-pointer items-center gap-2 rounded border px-3 text-[10px] font-semibold ${isSelected ? "border-green-700 bg-lime/20 text-green-950" : "border-stone-200 bg-stone-50 text-stone-600"}`}>
-                  <input className="market-form-checkbox" type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
+                  <input className={formCheckboxClassName} type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform)} />
                   {platform}
                 </label>
               );
@@ -582,7 +681,7 @@ export default function InfluencerProfileBuilder() {
             {fields.map((account, index) => {
               const watchedAccount = socialAccounts[index];
               const liveEngagement = calculateEngagementRate(
-                watchedAccount?.metrics?.followerCount ?? null,
+                watchedAccount?.metrics?.averageViews ?? null,
                 watchedAccount?.metrics?.averageLikes ?? null,
               );
               const liveRating = getEngagementRating(liveEngagement);
@@ -594,30 +693,100 @@ export default function InfluencerProfileBuilder() {
                       <SocialPlatformLogo platform={account.platform} size="sm" />
                       <span className="font-display text-[13px] font-bold text-ink">{account.platform}</span>
                     </div>
-                    {liveEngagement !== null && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d6e2c8] bg-white px-3 py-1 text-[10px] font-bold text-ink">
-                        Engagement: {formatMetricPercent(liveEngagement)}
-                        {liveRating && (
-                          <span className="rounded-full bg-[#e3f0d3] px-1.5 py-0.5 text-[8px] font-bold text-green-950">
-                            {liveRating.label}
-                          </span>
-                        )}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {liveEngagement !== null && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d6e2c8] bg-white px-3 py-1 text-[10px] font-bold text-ink">
+                          {getEngagementMetricLabel()}: {formatMetricPercent(liveEngagement)}
+                          {liveRating && (
+                            <span className="rounded-full bg-[#e3f0d3] px-1.5 py-0.5 text-[8px] font-bold text-green-950">
+                              {liveRating.label}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <button
+                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-[9px] font-semibold text-red-700 transition hover:bg-red-50"
+                        type="button"
+                        aria-label={`Remove ${account.platform} account`}
+                        onClick={() => remove(index)}
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                        Remove
+                      </button>
+                    </div>
                   </div>
+                  {account.platform === "YouTube" && (
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      {isEditMode && isAccountProfile ? (
+                        <a
+                          className="inline-flex min-h-9 items-center justify-center rounded-md border border-[#cbd7c3] bg-white px-3 text-[10px] font-bold text-green-900 transition hover:bg-[#f6f9f2]"
+                          href="/api/youtube/connect"
+                        >
+                          {watchedAccount?.isConnected ? "Reconnect YouTube" : "Connect YouTube"}
+                        </a>
+                      ) : (
+                        <span className="text-[9px] text-stone-500">Save your creator profile first, then connect YouTube.</span>
+                      )}
+                      {watchedAccount?.isConnected && (
+                        <button
+                          className="inline-flex min-h-9 items-center justify-center rounded-md border border-[#cbd7c3] bg-white px-3 text-[10px] font-bold text-green-900 transition hover:bg-[#f6f9f2] disabled:cursor-not-allowed disabled:opacity-60"
+                          type="button"
+                          disabled={fetchingMetricsFor !== null}
+                          onClick={() => void fetchYoutubeMetrics(index, account.id)}
+                        >
+                          {fetchingMetricsFor === account.id ? "Fetching verified metrics..." : "Fetch YouTube metrics"}
+                        </button>
+                      )}
+                      {youtubeFetchNotice && (
+                        <p
+                          className={`w-full text-[9px] leading-5 ${youtubeFetchNotice.tone === "error" ? "text-red-700" : "text-green-900"}`}
+                          role="status"
+                        >
+                          {youtubeFetchNotice.message}
+                        </p>
+                      )}
+                      {isEditMode && !watchedAccount?.isConnected && (
+                        <p className="w-full text-[9px] leading-5 text-stone-500">
+                          Connect your account to automatically add your YouTube username, channel link, and verified metrics.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-2">
                       <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-account-name`}>{account.platform} name or username</label>
-                      <input className={inputClassName} id={`${account.platform}-account-name`} placeholder="@yourname" aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)} aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined} {...register(`socialAccounts.${index}.handle`)} />
+                      <input
+                        className={inputClassName}
+                        id={`${account.platform}-account-name`}
+                        placeholder="@yourname"
+                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
+                        aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)}
+                        aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined}
+                        {...register(`socialAccounts.${index}.handle`)}
+                      />
                       {errors.socialAccounts?.[index]?.handle && <span className="text-[9px] text-red-700" id={`${account.platform}-account-name-error`}>{errors.socialAccounts[index]?.handle?.message}</span>}
                     </div>
                     <div className="flex flex-col gap-2">
                       <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-profile-link`}>{account.platform} profile link</label>
-                      <input className={inputClassName} id={`${account.platform}-profile-link`} type="url" placeholder="https://" aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)} aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined} {...register(`socialAccounts.${index}.profileUrl`)} />
+                      <input
+                        className={inputClassName}
+                        id={`${account.platform}-profile-link`}
+                        type="url"
+                        placeholder="https://"
+                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
+                        aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)}
+                        aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined}
+                        {...register(`socialAccounts.${index}.profileUrl`)}
+                      />
                       {errors.socialAccounts?.[index]?.profileUrl && <span className="text-[9px] text-red-700" id={`${account.platform}-profile-link-error`}>{errors.socialAccounts[index]?.profileUrl?.message}</span>}
                     </div>
                   </div>
 
+                  {account.platform === "YouTube" && isEditMode && !watchedAccount?.isConnected ? (
+                    <p className="mt-3 border-t border-[#e3e8dc] pt-3 text-[9px] text-stone-500">
+                      Verified YouTube metrics will be available after you connect your channel.
+                    </p>
+                  ) : (
                   <div className="mt-3 grid gap-3 border-t border-[#e3e8dc] pt-3 sm:grid-cols-3">
                     <div className="flex flex-col gap-2">
                       <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-followers`}>
@@ -630,6 +799,7 @@ export default function InfluencerProfileBuilder() {
                         min={0}
                         step={1}
                         placeholder="e.g. 50000"
+                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
                         {...register(`socialAccounts.${index}.metrics.followerCount`, {
                           setValueAs: parseMetricNumber,
                         })}
@@ -646,6 +816,7 @@ export default function InfluencerProfileBuilder() {
                         min={0}
                         step={1}
                         placeholder="e.g. 18000"
+                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
                         {...register(`socialAccounts.${index}.metrics.averageViews`, {
                           setValueAs: parseMetricNumber,
                         })}
@@ -662,12 +833,14 @@ export default function InfluencerProfileBuilder() {
                         min={0}
                         step={1}
                         placeholder="e.g. 2400"
+                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
                         {...register(`socialAccounts.${index}.metrics.averageLikes`, {
                           setValueAs: parseMetricNumber,
                         })}
                       />
                     </div>
                   </div>
+                  )}
                 </fieldset>
               );
             })}
@@ -678,7 +851,15 @@ export default function InfluencerProfileBuilder() {
           <legend className="text-[11px] font-bold text-stone-700">Profile picture</legend>
           <label className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#cbd7c3] bg-[#f7faf4] p-4 text-[10px] text-stone-600 transition hover:border-green-700">
             {profilePicture ? (
-              <span className="size-12 shrink-0 rounded-full bg-cover bg-center" role="img" aria-label="Current profile picture preview" style={{ backgroundImage: `url("${profilePicture}")` }} />
+              <span className="relative size-12 shrink-0 overflow-hidden rounded-full">
+                <Image
+                  src={profilePicture}
+                  alt="Current profile picture preview"
+                  fill
+                  unoptimized
+                  className="object-cover"
+                />
+              </span>
             ) : (
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-lime/20 text-green-900">
                 <UserRound size={17} aria-hidden="true" />
@@ -720,6 +901,20 @@ export default function InfluencerProfileBuilder() {
               </Link>
             )}
           </div>
+          {isEditMode && (
+            <p className="mt-3 text-[9px] leading-5 text-stone-500">
+              Removed accounts are deleted when you save your changes. Removing YouTube also disconnects its verification.
+            </p>
+          )}
+          {socialAccounts.some((account) =>
+            account.platform === "YouTube" &&
+            !account.isConnected &&
+            Boolean(account.handle?.trim() || account.profileUrl?.trim()),
+          ) && (
+            <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[10px] leading-5 text-red-700" role="alert">
+              Connect your YouTube account first. A username or link alone does not verify ownership or allow metric fetching.
+            </p>
+          )}
           {notice && <p className="mt-4 rounded-lg border border-lime-strong bg-lime/15 px-3 py-2.5 text-[10px] leading-5 text-green-900" role="status">{notice}</p>}
         </div>
       </form>

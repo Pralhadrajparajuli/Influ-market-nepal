@@ -44,6 +44,12 @@ const platformSteps = [
   },
 ];
 
+const featureAnimationDelays = [
+  "[animation-delay:0ms]",
+  "[animation-delay:120ms]",
+  "[animation-delay:240ms]",
+];
+
 export default function Home() {
   return (
     <div className="min-h-svh overflow-hidden bg-[#f6f7f1] text-ink">
@@ -219,8 +225,7 @@ export default function Home() {
                 <Link
                   key={title}
                   href="/login"
-                  style={{ animationDelay: `${index * 120}ms` }}
-                  className={`group relative isolate flex flex-col justify-between overflow-hidden rounded-2xl border p-6 shadow-[0_14px_38px_rgba(20,37,27,.06),0_2px_8px_rgba(20,37,27,.03)] transition-all duration-300 ease-out hover:-translate-y-2 hover:shadow-[0_26px_60px_rgba(20,37,27,.14)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#14251b] motion-safe:animate-enter-up sm:p-7 ${surfaceClass}`}
+                  className={`group relative isolate flex flex-col justify-between overflow-hidden rounded-2xl border p-6 shadow-[0_14px_38px_rgba(20,37,27,.06),0_2px_8px_rgba(20,37,27,.03)] transition-all duration-300 ease-out hover:-translate-y-2 hover:shadow-[0_26px_60px_rgba(20,37,27,.14)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#14251b] motion-safe:animate-enter-up sm:p-7 ${featureAnimationDelays[index] ?? ""} ${surfaceClass}`}
                 >
                   <div
                     aria-hidden="true"

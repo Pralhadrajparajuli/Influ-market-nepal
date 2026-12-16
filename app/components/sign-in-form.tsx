@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
+import { formControlClassName } from "./tailwind-classes";
 import type { AccountRole } from "./account-types";
 import {
   CREATOR_PROFILE_STORAGE_KEY,
@@ -54,7 +55,7 @@ export default function SignInForm({ role }: SignInFormProps) {
     formState: { errors, isSubmitting },
   } = useForm<SignInValues>({ resolver: zodResolver(signInSchema) });
   const roleName = role === "influencer" ? "influencer" : "brand or hiring team";
-  const inputClassName = "market-form-control";
+  const inputClassName = formControlClassName;
 
   async function onSubmit(values: SignInValues) {
     setNotice("");
