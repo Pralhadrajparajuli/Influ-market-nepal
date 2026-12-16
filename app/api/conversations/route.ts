@@ -2,15 +2,21 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
+import {
+  getFreeCreatorProfileIds,
+  isEligibleCreatorProfile,
+} from "@/lib/creator-access";
 import { getDatabase } from "@/lib/db";
 import {
   brandProfiles,
   conversations,
   creatorProfiles,
   messages,
-  unlockedCreatorProfiles,
 } from "@/lib/db/schema";
-import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
+import {
+  getActiveSubscriptionForBrand,
+  hasSubscriptionUnlockedCreatorProfile,
+} from "@/lib/subscriptions";
 
 const startConversationSchema = z.object({
   creatorUsername: z.string().trim().min(3).max(40).transform((username) => username.toLowerCase()),
@@ -21,9 +27,12 @@ export async function GET(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in to view your messages." }, { status: 401 });
   }
+  if (session.user.role !== "USER") {
+    return NextResponse.json({ error: "This account cannot access messages." }, { status: 403 });
+  }
 
   const db = getDatabase();
-  if (session.user.role === "brand") {
+  if (session.user.accountType === "ADVERTISER") {
     const items = await db
       .select({
         id: conversations.id,
@@ -47,7 +56,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ conversations: items });
   }
 
-  if (session.user.role === "influencer") {
+  if (session.user.accountType === "INFLUENCER") {
     const items = await db
       .select({
         id: conversations.id,
@@ -79,7 +88,7 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in as a hiring team to contact a creator." }, { status: 401 });
   }
-  if (session.user.role !== "brand") {
+  if (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER") {
     return NextResponse.json({ error: "Only hiring team accounts can start a conversation." }, { status: 403 });
   }
 
@@ -97,35 +106,49 @@ export async function POST(request: Request) {
 
   try {
     const db = getDatabase();
-    const [[brandProfile], [creatorProfile]] = await Promise.all([
-      db.select({ id: brandProfiles.id }).from(brandProfiles).where(eq(brandProfiles.userId, session.user.id)).limit(1),
-      db.select({ id: creatorProfiles.id }).from(creatorProfiles).where(and(
-        sql`lower(${creatorProfiles.username}) = ${parsed.data.creatorUsername}`,
-        eq(creatorProfiles.isPublic, true),
-      )).limit(1),
-    ]);
+    const [brandProfile] = await db.select({ id: brandProfiles.id })
+      .from(brandProfiles)
+      .where(eq(brandProfiles.userId, session.user.id))
+      .limit(1);
 
     if (!brandProfile) {
       return NextResponse.json({ error: "Complete your hiring profile before starting a conversation." }, { status: 409 });
     }
+
+    const [creatorProfile] = await db
+      .select({ id: creatorProfiles.id })
+      .from(creatorProfiles)
+      .where(sql`lower(${creatorProfiles.username}) = ${parsed.data.creatorUsername}`)
+      .limit(1);
     if (!creatorProfile) {
       return NextResponse.json({ error: "This creator profile is not available for messaging yet." }, { status: 404 });
     }
 
-    const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
-    if (!activeSubscription) {
-      return NextResponse.json({ error: "Purchase or renew a package before contacting creators." }, { status: 402 });
-    }
-    const [unlock] = await db
-      .select({ id: unlockedCreatorProfiles.id })
-      .from(unlockedCreatorProfiles)
+    const [existingConversation] = await db
+      .select({ id: conversations.id })
+      .from(conversations)
       .where(and(
-        eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
-        eq(unlockedCreatorProfiles.creatorProfileId, creatorProfile.id),
+        eq(conversations.creatorProfileId, creatorProfile.id),
+        eq(conversations.brandProfileId, brandProfile.id),
       ))
       .limit(1);
-    if (!unlock) {
-      return NextResponse.json({ error: "Unlock this creator profile before starting a conversation." }, { status: 402 });
+    if (existingConversation) {
+      return NextResponse.json({ conversationId: existingConversation.id });
+    }
+
+    if (!(await isEligibleCreatorProfile(creatorProfile.id))) {
+      return NextResponse.json({ error: "This creator profile is not available for messaging yet." }, { status: 404 });
+    }
+
+    const isFreeAccess = (await getFreeCreatorProfileIds()).has(creatorProfile.id);
+    if (!isFreeAccess) {
+      const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
+      if (!activeSubscription) {
+        return NextResponse.json({ error: "Purchase or renew a package before contacting creators." }, { status: 402 });
+      }
+      if (!(await hasSubscriptionUnlockedCreatorProfile(activeSubscription.id, creatorProfile.id))) {
+        return NextResponse.json({ error: "Unlock this creator profile before starting a conversation." }, { status: 402 });
+      }
     }
 
     await db.insert(conversations).values({

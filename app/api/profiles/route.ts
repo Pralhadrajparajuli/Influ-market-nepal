@@ -79,7 +79,7 @@ export async function GET(request: Request) {
   }
 
   const db = getDatabase();
-  if (session.user.role === "influencer") {
+  if (session.user.role === "USER" && session.user.accountType === "INFLUENCER") {
     const [profile] = await db
       .select({
         id: creatorProfiles.id,
@@ -150,7 +150,7 @@ export async function PATCH(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in before changing account visibility." }, { status: 401 });
   }
-  if (session.user.role !== "influencer") {
+  if (session.user.role !== "USER" || session.user.accountType !== "INFLUENCER") {
     return NextResponse.json({ error: "Only creator accounts can change profile visibility." }, { status: 403 });
   }
 
@@ -222,7 +222,8 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Profile details are invalid.", issues: parsed.error.flatten() }, { status: 400 });
   }
-  if (session.user.role !== parsed.data.role) {
+  const expectedAccountType = parsed.data.role === "influencer" ? "INFLUENCER" : "ADVERTISER";
+  if (session.user.role !== "USER" || session.user.accountType !== expectedAccountType) {
     return NextResponse.json({ error: "This profile type does not match your account." }, { status: 403 });
   }
 

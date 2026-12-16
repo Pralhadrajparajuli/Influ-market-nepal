@@ -24,7 +24,6 @@ import {
 import BrandMark from "./brand-mark";
 import CreatorChat from "./creator-chat";
 import { type CreatorProfile } from "./creator-profile-data";
-import { getMarketplaceCreator, marketplaceCreators } from "./creator-marketplace-data";
 import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
 import { z } from "zod";
 
@@ -55,7 +54,6 @@ const publicCreatorSchema = z.object({
 
 const publicCreatorResponseSchema = z.object({
   creators: z.array(publicCreatorSchema),
-  hasPackage: z.boolean().optional(),
 });
 
 type CreatorPublicProfileProps = {
@@ -79,27 +77,20 @@ export default function CreatorPublicProfile({
   hasActivePackage = false,
   creatorProfileId,
 }: CreatorPublicProfileProps) {
-  const sampleProfile = getMarketplaceCreator(username);
   const router = useRouter();
   const [profile, setProfile] = useState<CreatorProfile | null>(
-    isLocked ? null : initialProfile ?? sampleProfile ?? null,
+    isLocked ? null : initialProfile ?? null,
   );
   const [loadError, setLoadError] = useState("");
-  const [hasPackage, setHasPackage] = useState(false);
-  const [isDatabaseProfile, setIsDatabaseProfile] = useState(Boolean(initialProfile));
-  const [isLoadingProfile, setIsLoadingProfile] = useState(!isLocked && !initialProfile && !sampleProfile);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(!isLocked && !initialProfile);
   const [isStartingConversation, setIsStartingConversation] = useState(false);
   const [isUnlockingProfile, setIsUnlockingProfile] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isChatWidgetOpen, setIsChatWidgetOpen] = useState(false);
   const [conversationNotice, setConversationNotice] = useState("");
   const [unlockNotice, setUnlockNotice] = useState("");
-  const marketplaceIndex = marketplaceCreators.findIndex((creator) => creator.username === username);
-  const isLockedMarketplaceProfile = !isDatabaseProfile && marketplaceIndex >= 2 && !hasPackage;
-
   useEffect(() => {
     let active = true;
-    const currentSampleProfile = getMarketplaceCreator(username);
     setLoadError("");
     setActiveConversationId(null);
     setIsChatWidgetOpen(false);
@@ -108,13 +99,11 @@ export default function CreatorPublicProfile({
     if (isLocked) {
       setProfile(null);
       setIsLoadingProfile(false);
-      setIsDatabaseProfile(true);
       return () => {
         active = false;
       };
     }
-    setProfile(initialProfile ?? currentSampleProfile ?? null);
-    setIsDatabaseProfile(Boolean(initialProfile));
+    setProfile(initialProfile ?? null);
 
     if (initialProfile) {
       setIsLoadingProfile(false);
@@ -123,7 +112,7 @@ export default function CreatorPublicProfile({
       };
     }
 
-    setIsLoadingProfile(!currentSampleProfile);
+    setIsLoadingProfile(true);
 
     void fetch(`/api/creators?username=${encodeURIComponent(username)}`, { cache: "no-store" })
       .then(async (response) => {
@@ -138,7 +127,6 @@ export default function CreatorPublicProfile({
         const parsed = publicCreatorResponseSchema.safeParse(result);
         if (!parsed.success) throw new Error("The creator profile response was invalid.");
         if (!active) return;
-        setHasPackage(parsed.data.hasPackage ?? false);
         const creator = parsed.data.creators[0];
 
         if (creator) {
@@ -146,18 +134,15 @@ export default function CreatorPublicProfile({
             ...creator,
             socialAccounts: creator.socialAccounts,
           });
-          setIsDatabaseProfile(true);
         } else {
-          setProfile(currentSampleProfile ?? null);
-          setIsDatabaseProfile(false);
+          setProfile(null);
         }
       })
       .catch((error: unknown) => {
         if (!active) return;
         console.error("Could not load creator profile from the account database.", error);
         setLoadError(error instanceof Error ? error.message : "Creator profile could not be loaded.");
-        setProfile(currentSampleProfile ?? null);
-        setIsDatabaseProfile(false);
+        setProfile(null);
       })
       .finally(() => {
         if (active) setIsLoadingProfile(false);
@@ -255,8 +240,8 @@ export default function CreatorPublicProfile({
             <h1 className="mt-2 font-display text-[28px] font-semibold tracking-[-1px] text-ink">Unlock creator details</h1>
             <p className="mt-3 text-[11px] leading-6 text-stone-500">
               {hasActivePackage
-                ? "Unlock this creator using your active package. Previously unlocked profiles are restored automatically after renewal."
-                : "Purchase or renew a package to view this profile. Your previous unlock history is saved."}
+                ? "Unlock this creator using an available profile from your active package. Unlocks from expired packages do not carry over."
+                : "Purchase a package to unlock this profile. Your previous unlock history and existing conversations remain available."}
             </p>
             {isHiringTeam && hasActivePackage ? (
               <button
@@ -271,38 +256,19 @@ export default function CreatorPublicProfile({
             ) : (
               <Link
                 className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white"
-                href={isHiringTeam ? "/brand/dashboard#package-access" : "/login/brand"}
+                href={isHiringTeam ? "/brand/dashboard/subscriptions#package-access" : "/login/brand"}
               >
                 {isHiringTeam ? "View package options" : "Sign in to continue"} <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             )}
             {unlockNotice && <p className="mt-4 text-[10px] text-red-700" role="alert">{unlockNotice}</p>}
           </section>
-        ) : isLockedMarketplaceProfile ? (
-          <section className="mx-auto max-w-[540px] rounded-md border border-stone-200 bg-white p-7 text-center sm:p-9">
-            <span className="mx-auto grid size-12 place-items-center rounded-full bg-stone-100 text-stone-500">
-              <LockKeyhole size={21} aria-hidden="true" />
-            </span>
-            <p className="mt-5 text-[9px] font-bold tracking-[1.6px] text-[#704b76]">FULL PROFILE LOCKED</p>
-            <h1 className="mt-2 font-display text-[28px] font-semibold tracking-[-1px] text-ink">Unlock creator details</h1>
-            <p className="mt-3 text-[11px] leading-6 text-stone-500">
-              Paid creator packages are planned, but checkout is not available yet. Review the proposed plans from your hiring dashboard.
-            </p>
-            <Link className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white" href="/brand/dashboard">
-              Go to dashboard <ArrowUpRight size={14} aria-hidden="true" />
-            </Link>
-          </section>
         ) : profile ? (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <p className="inline-flex rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
-                {isDatabaseProfile ? "CREATOR PROFILE" : "CREATOR PROFILE · SAMPLE PREVIEW"}
+                CREATOR PROFILE
               </p>
-              {!isDatabaseProfile && (
-                <p className="rounded-full border border-[#e9dfe8] bg-white px-3 py-1.5 text-[8px] font-semibold text-stone-500">
-                  Demo profile preview — not connected to a creator account
-                </p>
-              )}
             </div>
 
             {loadError && (
@@ -350,7 +316,7 @@ export default function CreatorPublicProfile({
                 </div>
               </div>
 
-              <aside className={`grid gap-4 ${isDatabaseProfile && !isOwner ? "md:grid-cols-2" : ""}`}>
+              <aside className={`grid gap-4 ${!isOwner ? "md:grid-cols-2" : ""}`}>
                 <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_16px_44px_rgba(38,42,32,.06)] sm:p-6" aria-labelledby="partnership-title">
                   <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">LET’S MAKE SOMETHING GOOD</p>
                   <h2 id="partnership-title" className="mb-2 mt-2 font-display text-[21px] font-semibold tracking-[-.7px] text-ink">Work with {profile.displayName.split(" ")[0]}</h2>
@@ -362,7 +328,6 @@ export default function CreatorPublicProfile({
                       <a className="flex min-h-[43px] items-center justify-center gap-2 rounded-md bg-[#14231a] px-4 text-[10px] font-bold text-white transition hover:bg-green-900" href={`mailto:${profile.contactEmail}`}>
                         <Mail size={14} aria-hidden="true" /> {profile.contactEmail} <ArrowUpRight size={13} aria-hidden="true" />
                       </a>
-                      {!isDatabaseProfile && <p className="mt-2 text-center text-[8px] leading-4 text-stone-400">Sample contact address for this demo profile.</p>}
                     </>
                   ) : (
                     <p className="rounded-lg border border-[#e3e8dc] bg-[#f6f9f2] px-3 py-3 text-center text-[10px] text-stone-500">
@@ -371,11 +336,6 @@ export default function CreatorPublicProfile({
                   )}
                 </section>
 
-                {!isDatabaseProfile ? (
-                  <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_16px_44px_rgba(38,42,32,.06)]">
-                    <p className="text-[10px] leading-5 text-stone-500">This is a sample profile and is not connected to a messaging account.</p>
-                  </section>
-                ) : null}
               </aside>
             </section>
 
@@ -542,7 +502,7 @@ export default function CreatorPublicProfile({
                 </div>
                 <Link
                   className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-md bg-lime px-4 text-[10px] font-bold text-[#14231a] transition hover:bg-white"
-                  href={isHiringTeam ? "/brand/dashboard#creator-marketplace-title" : "/login"}
+                  href={isHiringTeam ? "/brand/dashboard/creators" : "/login"}
                 >
                   {isHiringTeam ? "Browse creators" : "Get started"} <ArrowUpRight size={14} aria-hidden="true" />
                 </Link>
@@ -566,7 +526,7 @@ export default function CreatorPublicProfile({
         )}
       </main>
 
-      {profile && isDatabaseProfile && !isOwner && (
+      {profile && !isOwner && (
         <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
           {isChatWidgetOpen && (
             <section

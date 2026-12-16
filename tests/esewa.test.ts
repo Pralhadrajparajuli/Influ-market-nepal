@@ -7,6 +7,7 @@ import {
   statusMatchesPayment,
   verifyEsewaCallback,
 } from "../lib/esewa.ts";
+import { matchesSubscriptionPackageName } from "../lib/subscription-packages.ts";
 
 const config = {
   environment: "sandbox" as const,
@@ -83,4 +84,12 @@ test("eSewa amounts are parsed exactly and transaction status must match the ord
     transactionUuid: "checkout-123",
     amount: 10,
   }), true);
+});
+
+test("renamed packages continue accepting already-created eSewa payments", () => {
+  assert.equal(matchesSubscriptionPackageName("starter", "Basic"), true);
+  assert.equal(matchesSubscriptionPackageName("starter", "Starter"), true);
+  assert.equal(matchesSubscriptionPackageName("growth", "Premium"), true);
+  assert.equal(matchesSubscriptionPackageName("agency", "Agency"), true);
+  assert.equal(matchesSubscriptionPackageName("starter", "Premium"), false);
 });

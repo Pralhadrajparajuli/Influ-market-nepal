@@ -1,8 +1,8 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAuthorizedAdmin } from "@/lib/admin";
-import { getAuth } from "@/lib/auth";
+import { authorizeAdmin } from "@/lib/admin";
+import { getConfiguredSubscriptionPackages } from "@/lib/configured-subscription-packages";
 import { getDatabase } from "@/lib/db";
 import {
   billingPayments,
@@ -13,7 +13,9 @@ import {
   unlockedCreatorProfiles,
   user,
 } from "@/lib/db/schema";
-import { SUBSCRIPTION_PACKAGES } from "@/lib/subscription-packages";
+import {
+  getSubscriptionPackageDisplayName,
+} from "@/lib/subscription-packages";
 
 const adminActionSchema = z.object({
   action: z.literal("cancel"),
@@ -22,12 +24,7 @@ const adminActionSchema = z.object({
 });
 
 async function getAdminSession(request: Request) {
-  const session = await getAuth().api.getSession({ headers: request.headers });
-  if (!session) return { error: NextResponse.json({ error: "Sign in to access administration." }, { status: 401 }) };
-  if (!isAuthorizedAdmin(session.user.email, session.user.emailVerified)) {
-    return { error: NextResponse.json({ error: "Administrator access is required." }, { status: 403 }) };
-  }
-  return { session };
+  return authorizeAdmin(request);
 }
 
 export async function GET(request: Request) {
@@ -76,6 +73,7 @@ export async function GET(request: Request) {
         brandProfileId: billingPayments.brandProfileId,
         companyName: brandProfiles.companyName,
         advertiserEmail: user.email,
+        packageId: billingPayments.packageId,
         packageName: billingPayments.packageName,
         amount: billingPayments.amount,
         currency: billingPayments.currency,
@@ -126,14 +124,19 @@ export async function GET(request: Request) {
   ]);
 
   const now = new Date();
+  const packages = await getConfiguredSubscriptionPackages();
   return NextResponse.json({
-    packages: SUBSCRIPTION_PACKAGES,
+    packages,
     advertisers,
     subscriptions: subscriptions.map((subscription) => ({
       ...subscription,
+      packageName: getSubscriptionPackageDisplayName(subscription.packageId, subscription.packageName),
       isExpired: subscription.expiresAt <= now || subscription.status === "expired",
     })),
-    payments,
+    payments: payments.map((payment) => ({
+      ...payment,
+      packageName: getSubscriptionPackageDisplayName(payment.packageId, payment.packageName),
+    })),
     unlockedProfiles,
     auditLogs,
   }, { headers: { "Cache-Control": "no-store" } });
@@ -178,6 +181,27 @@ export async function PATCH(request: Request) {
         'cancelled',
         ${parsed.data.reason}
       FROM cancelled_subscription
+      RETURNING id
+    ),
+    inserted_activity AS (
+      INSERT INTO admin_activity_logs (
+        actor_user_id,
+        actor_email,
+        target_user_id,
+        target_user_email,
+        action,
+        details
+      )
+      SELECT
+        ${authorization.session.user.id},
+        ${authorization.session.user.email},
+        brand_profiles.user_id,
+        users.email,
+        'subscription_cancelled',
+        jsonb_build_object('subscriptionId', cancelled_subscription.id::text, 'reason', ${parsed.data.reason})
+      FROM cancelled_subscription
+      INNER JOIN brand_profiles ON brand_profiles.id = cancelled_subscription.brand_profile_id
+      INNER JOIN "user" AS users ON users.id = brand_profiles.user_id
       RETURNING id
     )
     SELECT id::text AS "subscriptionId" FROM cancelled_subscription

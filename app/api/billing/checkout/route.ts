@@ -6,7 +6,7 @@ import { createEsewaPaymentFields, getEsewaConfig } from "@/lib/esewa";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { billingPayments, brandProfiles } from "@/lib/db/schema";
-import { getSubscriptionPackage } from "@/lib/subscription-packages";
+import { getConfiguredSubscriptionPackage } from "@/lib/configured-subscription-packages";
 
 const checkoutSchema = z.object({ packageId: z.string().trim().min(1) });
 const idempotencyKeySchema = z.string().uuid();
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in as a hiring team to purchase a package." }, { status: 401 });
   }
-  if (session.user.role !== "brand") {
+  if (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER") {
     return NextResponse.json({ error: "Only hiring team accounts can purchase packages." }, { status: 403 });
   }
 
@@ -30,9 +30,12 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Choose a valid subscription package." }, { status: 400 });
   }
-  const selectedPackage = getSubscriptionPackage(parsed.data.packageId);
+  const selectedPackage = await getConfiguredSubscriptionPackage(parsed.data.packageId);
   if (!selectedPackage) {
     return NextResponse.json({ error: "Choose a valid subscription package." }, { status: 400 });
+  }
+  if (!selectedPackage.enabled) {
+    return NextResponse.json({ error: "This package is temporarily unavailable. Choose another package." }, { status: 409 });
   }
 
   const parsedIdempotencyKey = idempotencyKeySchema.safeParse(request.headers.get("Idempotency-Key"));
@@ -63,6 +66,8 @@ export async function POST(request: Request) {
       packageId: billingPayments.packageId,
       transactionUuid: billingPayments.transactionUuid,
       amount: billingPayments.amount,
+      durationDays: billingPayments.durationDays,
+      profileLimit: billingPayments.profileLimit,
       productCode: billingPayments.productCode,
       status: billingPayments.status,
     })
@@ -86,6 +91,8 @@ export async function POST(request: Request) {
         packageId: billingPayments.packageId,
         transactionUuid: billingPayments.transactionUuid,
         amount: billingPayments.amount,
+        durationDays: billingPayments.durationDays,
+        profileLimit: billingPayments.profileLimit,
         productCode: billingPayments.productCode,
         status: billingPayments.status,
       })
@@ -114,6 +121,8 @@ export async function POST(request: Request) {
         packageId: selectedPackage.id,
         packageName: selectedPackage.name,
         amount: selectedPackage.amount,
+        durationDays: selectedPackage.durationDays,
+        profileLimit: selectedPackage.profileLimit,
         currency: "NPR",
         productCode: config.productCode,
         transactionUuid: randomUUID(),
@@ -124,6 +133,8 @@ export async function POST(request: Request) {
         packageId: billingPayments.packageId,
         transactionUuid: billingPayments.transactionUuid,
         amount: billingPayments.amount,
+        durationDays: billingPayments.durationDays,
+        profileLimit: billingPayments.profileLimit,
         productCode: billingPayments.productCode,
         status: billingPayments.status,
       });
@@ -134,6 +145,8 @@ export async function POST(request: Request) {
           packageId: billingPayments.packageId,
           transactionUuid: billingPayments.transactionUuid,
           amount: billingPayments.amount,
+          durationDays: billingPayments.durationDays,
+          profileLimit: billingPayments.profileLimit,
           productCode: billingPayments.productCode,
           status: billingPayments.status,
         })
@@ -150,6 +163,8 @@ export async function POST(request: Request) {
           packageId: billingPayments.packageId,
           transactionUuid: billingPayments.transactionUuid,
           amount: billingPayments.amount,
+          durationDays: billingPayments.durationDays,
+          profileLimit: billingPayments.profileLimit,
           productCode: billingPayments.productCode,
           status: billingPayments.status,
         })

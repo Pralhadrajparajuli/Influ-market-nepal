@@ -1,15 +1,23 @@
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { getDatabase } from "@/lib/db";
-import { billingPayments, brandSubscriptions } from "@/lib/db/schema";
 import {
-  amountToPaisa,
+  billingPayments,
+  brandProfiles,
+  brandSubscriptions,
+  userNotifications,
+} from "@/lib/db/schema";
+import {
   fetchEsewaTransactionStatus,
   getEsewaConfig,
   statusMatchesPayment,
   verifyEsewaCallback,
   type EsewaTransactionStatus,
 } from "@/lib/esewa";
-import { getSubscriptionPackage } from "@/lib/subscription-packages";
+import { createPaymentFailureNotification } from "@/lib/notification-events";
+import {
+  getSubscriptionPackage,
+  matchesSubscriptionPackageName,
+} from "@/lib/subscription-packages";
 
 type PaymentRecord = {
   id: string;
@@ -17,6 +25,8 @@ type PaymentRecord = {
   packageId: string;
   packageName: string;
   amount: number;
+  durationDays: number;
+  profileLimit: number;
   productCode: string;
   transactionUuid: string;
   status: string;
@@ -51,6 +61,8 @@ async function findPayment(transactionUuid: string): Promise<PaymentRecord | und
       packageId: billingPayments.packageId,
       packageName: billingPayments.packageName,
       amount: billingPayments.amount,
+      durationDays: billingPayments.durationDays,
+      profileLimit: billingPayments.profileLimit,
       productCode: billingPayments.productCode,
       transactionUuid: billingPayments.transactionUuid,
       status: billingPayments.status,
@@ -81,7 +93,13 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
   const db = getDatabase();
   if (status.status === "COMPLETE") {
     const plan = getSubscriptionPackage(payment.packageId);
-    if (!plan || plan.amount !== payment.amount || plan.name !== payment.packageName) {
+    if (
+      !plan ||
+      !matchesSubscriptionPackageName(payment.packageId, payment.packageName) ||
+      payment.amount < 1 ||
+      payment.durationDays < 1 ||
+      payment.profileLimit < 1
+    ) {
       await setUnverified(payment.transactionUuid, "Stored package details do not match the server package catalogue.", status.status);
       return { status: "unverified", newlyActivated: false } satisfies PaymentProcessingResult;
     }
@@ -116,6 +134,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           amount,
           currency,
           transaction_uuid,
+          duration_days,
           starts_at,
           expires_at,
           profile_limit,
@@ -127,9 +146,10 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           payment.id,
           ${plan.id},
           ${plan.name},
-          ${plan.amount},
+          ${payment.amount},
           'NPR',
           payment.transaction_uuid,
+          ${payment.durationDays},
           now(),
           GREATEST(
             now(),
@@ -137,8 +157,8 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
               (SELECT max(expires_at) FROM retired_subscriptions WHERE expires_at > now()),
               now()
             )
-          ) + (${plan.durationDays} * INTERVAL '1 day'),
-          ${plan.profileLimit},
+          ) + (${payment.durationDays} * INTERVAL '1 day'),
+          ${payment.profileLimit},
           0,
           'active'
         FROM updated_payment AS payment
@@ -161,7 +181,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           'payment-success:' || subscription.payment_id::text,
           'payment_success',
           'Payment successful',
-          'Your NPR ' || ${plan.amount}::text || ' eSewa payment for ' || ${plan.name} || ' was verified.'
+          'Your NPR ' || ${payment.amount}::text || ' eSewa payment for ' || ${plan.name} || ' was verified.'
         FROM activated_subscription AS subscription
         INNER JOIN brand_profiles AS brand ON brand.id = subscription.brand_profile_id
         UNION ALL
@@ -249,19 +269,46 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
       throw new Error(`Unsupported eSewa transaction status: ${status.status}`);
   }
 
-  await db
-    .update(billingPayments)
-    .set({
-      status: localStatus,
-      gatewayStatus: status.status,
-      esewaReferenceId: status.referenceId,
-      failureReason: localStatus === "failed" || localStatus === "cancelled" ? status.status : null,
-      updatedAt: new Date(),
-    })
-    .where(and(
-      eq(billingPayments.transactionUuid, payment.transactionUuid),
-      inArray(billingPayments.status, pendingStatuses),
-    ));
+  await db.transaction(async (tx) => {
+    const [updatedPayment] = await tx
+      .update(billingPayments)
+      .set({
+        status: localStatus,
+        gatewayStatus: status.status,
+        esewaReferenceId: status.referenceId,
+        failureReason: localStatus === "failed" || localStatus === "cancelled" ? status.status : null,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(billingPayments.transactionUuid, payment.transactionUuid),
+        inArray(billingPayments.status, pendingStatuses),
+      ))
+      .returning({
+        id: billingPayments.id,
+        brandProfileId: billingPayments.brandProfileId,
+      });
+
+    if (!updatedPayment || (localStatus !== "failed" && localStatus !== "cancelled")) return;
+
+    const [brandProfile] = await tx
+      .select({ userId: brandProfiles.userId })
+      .from(brandProfiles)
+      .where(eq(brandProfiles.id, updatedPayment.brandProfileId))
+      .limit(1);
+    if (!brandProfile) {
+      throw new Error("The advertiser for this failed payment could not be found.");
+    }
+
+    await tx.insert(userNotifications).values({
+      userId: brandProfile.userId,
+      ...createPaymentFailureNotification({
+        paymentId: updatedPayment.id,
+        packageName: payment.packageName,
+        amount: payment.amount,
+        cancelled: localStatus === "cancelled",
+      }),
+    }).onConflictDoNothing();
+  });
 
   return { status: localStatus, newlyActivated: false };
 }
@@ -288,7 +335,14 @@ export async function processEsewaPayment(
   }
 
   const plan = getSubscriptionPackage(payment.packageId);
-  if (!plan || amountToPaisa(payment.amount) !== plan.amount * 100) {
+  if (
+    !plan ||
+    !matchesSubscriptionPackageName(payment.packageId, payment.packageName) ||
+    !Number.isSafeInteger(payment.amount) ||
+    payment.amount < 1 ||
+    payment.durationDays < 1 ||
+    payment.profileLimit < 1
+  ) {
     await setUnverified(transactionUuid, "Stored payment amount does not match the server package catalogue.");
     return { status: "unverified", newlyActivated: false };
   }

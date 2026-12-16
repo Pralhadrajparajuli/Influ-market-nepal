@@ -3,11 +3,12 @@ import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import {
+  getSubscriptionPackageDisplayName,
+} from "@/lib/subscription-packages";
+import {
   billingPayments,
   brandProfiles,
   brandSubscriptions,
-  creatorProfiles,
-  unlockedCreatorProfiles,
 } from "@/lib/db/schema";
 
 export async function GET(request: Request) {
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in to view your subscription." }, { status: 401 });
   }
-  if (session.user.role !== "brand") {
+  if (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER") {
     return NextResponse.json({ error: "Only hiring team accounts have subscriptions." }, { status: 403 });
   }
 
@@ -41,13 +42,12 @@ export async function GET(request: Request) {
     .orderBy(desc(brandSubscriptions.expiresAt))
     .limit(1);
 
-  const [subscriptions, payments, unlockedProfiles] = await Promise.all([
+  const [subscriptions, payments] = await Promise.all([
     db
       .select()
       .from(brandSubscriptions)
       .where(eq(brandSubscriptions.brandProfileId, brandProfile.id))
-      .orderBy(desc(brandSubscriptions.createdAt))
-      .limit(50),
+      .orderBy(desc(brandSubscriptions.createdAt)),
     db
       .select({
         id: billingPayments.id,
@@ -64,46 +64,26 @@ export async function GET(request: Request) {
       })
       .from(billingPayments)
       .where(eq(billingPayments.brandProfileId, brandProfile.id))
-      .orderBy(desc(billingPayments.createdAt))
-      .limit(50),
-    db
-      .select({
-        creatorProfileId: unlockedCreatorProfiles.creatorProfileId,
-        username: creatorProfiles.username,
-        displayName: creatorProfiles.displayName,
-        contentCategory: creatorProfiles.contentCategory,
-        isPublic: creatorProfiles.isPublic,
-        creatorUsername: unlockedCreatorProfiles.creatorUsername,
-        creatorName: unlockedCreatorProfiles.creatorName,
-        unlockedAt: unlockedCreatorProfiles.unlockedAt,
-      })
-      .from(unlockedCreatorProfiles)
-      .leftJoin(creatorProfiles, eq(creatorProfiles.id, unlockedCreatorProfiles.creatorProfileId))
-      .where(eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id))
-      .orderBy(desc(unlockedCreatorProfiles.unlockedAt))
-      .limit(200),
+      .orderBy(desc(billingPayments.createdAt)),
   ]);
 
   return NextResponse.json({
-    activeSubscription: activeSubscription ?? null,
+    activeSubscription: activeSubscription
+      ? {
+          ...activeSubscription,
+          packageName: getSubscriptionPackageDisplayName(activeSubscription.packageId, activeSubscription.packageName),
+        }
+      : null,
     subscriptions: subscriptions.map((subscription) => ({
       ...subscription,
-      status: subscription.status === "active" && subscription.expiresAt <= now
-        ? "expired"
-        : subscription.status,
+      packageName: getSubscriptionPackageDisplayName(subscription.packageId, subscription.packageName),
+      status: subscription.status === "active"
+        ? subscription.expiresAt <= now ? "expired" : "active"
+        : subscription.status === "superseded" ? "cancelled" : subscription.status,
     })),
-    payments,
-    unlockedProfiles: unlockedProfiles.map((profile) => ({
-      creatorProfileId: profile.creatorProfileId,
-      username: profile.isPublic ? profile.username : null,
-      displayName: profile.isPublic
-        ? profile.displayName ?? profile.creatorName
-        : profile.username === null
-          ? profile.creatorName
-          : "Private creator",
-      contentCategory: profile.isPublic ? profile.contentCategory : null,
-      unlockedAt: profile.unlockedAt,
-      hasAccess: Boolean(activeSubscription && profile.isPublic),
+    payments: payments.map((payment) => ({
+      ...payment,
+      packageName: getSubscriptionPackageDisplayName(payment.packageId, payment.packageName),
     })),
   }, { headers: { "Cache-Control": "no-store" } });
 }

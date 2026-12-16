@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import AdminSubscriptionDashboard from "@/app/components/admin-subscription-dashboard";
-import { isAuthorizedAdmin } from "@/lib/admin";
 import { getAuth } from "@/lib/auth";
 
 export const metadata: Metadata = {
@@ -13,7 +12,7 @@ export const metadata: Metadata = {
 export default async function AdminSubscriptionsPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
-  if (!isAuthorizedAdmin(session.user.email, session.user.emailVerified)) redirect("/brand/dashboard");
+  if (session.user.role !== "ADMIN" || session.user.status !== "active") redirect("/");
 
   return <AdminSubscriptionDashboard />;
 }

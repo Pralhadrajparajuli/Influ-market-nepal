@@ -1,6 +1,11 @@
-import { and, eq, gt, desc } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, brandSubscriptions, unlockedCreatorProfiles } from "@/lib/db/schema";
+import {
+  brandProfiles,
+  brandSubscriptions,
+  subscriptionProfileUnlocks,
+} from "@/lib/db/schema";
+import { getSubscriptionPackageDisplayName } from "@/lib/subscription-packages";
 export { getSubscriptionPackage, SUBSCRIPTION_PACKAGES } from "@/lib/subscription-packages";
 export type { SubscriptionPackage, SubscriptionPackageId } from "@/lib/subscription-packages";
 
@@ -35,16 +40,46 @@ export async function getActiveSubscriptionForBrand(brandProfileId: string, now 
     .orderBy(desc(brandSubscriptions.expiresAt))
     .limit(1);
 
-  return subscription;
+  return subscription
+    ? {
+        ...subscription,
+        packageName: getSubscriptionPackageDisplayName(subscription.packageId, subscription.packageName),
+      }
+    : undefined;
 }
 
-export async function hasUnlockedCreatorProfile(brandProfileId: string, creatorProfileId: string) {
-  const [unlock] = await getDatabase()
-    .select({ id: unlockedCreatorProfiles.id })
-    .from(unlockedCreatorProfiles)
+export async function getSubscriptionUnlockedCreatorProfileIds(subscriptionId: string) {
+  const unlockedProfiles = await getDatabase()
+    .select({ creatorProfileId: subscriptionProfileUnlocks.creatorProfileId })
+    .from(subscriptionProfileUnlocks)
+    .innerJoin(
+      brandSubscriptions,
+      eq(brandSubscriptions.id, subscriptionProfileUnlocks.subscriptionId),
+    )
     .where(and(
-      eq(unlockedCreatorProfiles.brandProfileId, brandProfileId),
-      eq(unlockedCreatorProfiles.creatorProfileId, creatorProfileId),
+      eq(subscriptionProfileUnlocks.subscriptionId, subscriptionId),
+      eq(brandSubscriptions.status, "active"),
+      gt(brandSubscriptions.expiresAt, new Date()),
+    ));
+  return new Set(unlockedProfiles.map((profile) => profile.creatorProfileId));
+}
+
+export async function hasSubscriptionUnlockedCreatorProfile(
+  subscriptionId: string,
+  creatorProfileId: string,
+) {
+  const [unlock] = await getDatabase()
+    .select({ id: subscriptionProfileUnlocks.id })
+    .from(subscriptionProfileUnlocks)
+    .innerJoin(
+      brandSubscriptions,
+      eq(brandSubscriptions.id, subscriptionProfileUnlocks.subscriptionId),
+    )
+    .where(and(
+      eq(subscriptionProfileUnlocks.subscriptionId, subscriptionId),
+      eq(subscriptionProfileUnlocks.creatorProfileId, creatorProfileId),
+      eq(brandSubscriptions.status, "active"),
+      gt(brandSubscriptions.expiresAt, new Date()),
     ))
     .limit(1);
   return Boolean(unlock);

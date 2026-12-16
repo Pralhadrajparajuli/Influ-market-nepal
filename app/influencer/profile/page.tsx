@@ -22,7 +22,8 @@ export default async function InfluencerProfileSetupPage({
   const { complete, create, edit } = await searchParams;
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login/influencer");
-  if (session?.user.role === "brand") redirect("/brand/dashboard");
+  if (session.user.role === "ADMIN") redirect("/admin");
+  if (session.user.role !== "USER" || session.user.accountType !== "INFLUENCER") redirect("/brand/dashboard");
   const [profile] = await getDatabase()
     .select({ id: creatorProfiles.id })
     .from(creatorProfiles)

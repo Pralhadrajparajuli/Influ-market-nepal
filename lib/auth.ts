@@ -1,8 +1,10 @@
 import { betterAuth } from "better-auth";
 import { getOAuthState } from "better-auth/api";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { eq } from "drizzle-orm";
 import { getDatabase } from "./db";
-import { authSchema } from "./db/schema";
+import { authSchema, platformSettings } from "./db/schema";
+import { getPublicUserAccessFields } from "./rbac";
 
 function createAuth() {
   const authSecret = process.env.BETTER_AUTH_SECRET;
@@ -41,11 +43,38 @@ function createAuth() {
       user: {
         create: {
           before: async (user) => {
+            const [registrationSetting] = await getDatabase()
+              .select({ enabled: platformSettings.value })
+              .from(platformSettings)
+              .where(eq(platformSettings.key, "registrations_enabled"))
+              .limit(1);
+            if (registrationSetting?.enabled === false) return false;
+
             const oauthState = await getOAuthState();
-            const requestedRole = oauthState?.role;
-            if (requestedRole === "influencer" || requestedRole === "brand") {
-              return { data: { ...user, role: requestedRole } };
+            const accessFields = getPublicUserAccessFields({
+              ...user,
+              oauthAccountType: oauthState?.accountType ?? oauthState?.role,
+            });
+            return { data: { ...user, ...accessFields } };
+          },
+        },
+        update: {
+          before: async (updatedUser) => {
+            if ("role" in updatedUser || "accountType" in updatedUser || "status" in updatedUser) {
+              return false;
             }
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            const [account] = await getDatabase()
+              .select({ status: authSchema.user.status })
+              .from(authSchema.user)
+              .where(eq(authSchema.user.id, session.userId))
+              .limit(1);
+            return account?.status === "active";
           },
         },
       },
@@ -54,10 +83,22 @@ function createAuth() {
       deleteUser: { enabled: true },
       additionalFields: {
         role: {
-          type: ["influencer", "brand"],
+          type: ["USER", "ADMIN"],
           required: true,
-          defaultValue: "influencer",
+          defaultValue: "USER",
+          input: false,
+        },
+        accountType: {
+          type: ["INFLUENCER", "ADVERTISER"],
+          required: true,
+          defaultValue: "INFLUENCER",
           input: true,
+        },
+        status: {
+          type: ["active", "suspended"],
+          required: true,
+          defaultValue: "active",
+          input: false,
         },
         termsAccepted: {
           type: "boolean",

@@ -3,7 +3,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, conversations, creatorProfiles, messages, user } from "@/lib/db/schema";
+import { createNewMessageNotification } from "@/lib/notification-events";
+import {
+  brandProfiles,
+  conversations,
+  creatorProfiles,
+  messages,
+  user,
+  userNotifications,
+} from "@/lib/db/schema";
 
 const messageSchema = z.object({
   body: z.string().trim().min(1, "Write a message first.").max(2000, "Messages must be 2,000 characters or fewer."),
@@ -35,12 +43,12 @@ async function getAuthorizedConversation(request: Request, conversationId: strin
     return { response: NextResponse.json({ error: "Conversation not found." }, { status: 404 }) };
   }
 
-  const profile = session.user.role === "brand"
+  const profile = session.user.role === "USER" && session.user.accountType === "ADVERTISER"
     ? (await db.select({ id: brandProfiles.id }).from(brandProfiles).where(and(
         eq(brandProfiles.id, conversation.brandProfileId),
         eq(brandProfiles.userId, session.user.id),
       )).limit(1))[0]
-    : session.user.role === "influencer"
+    : session.user.role === "USER" && session.user.accountType === "INFLUENCER"
       ? (await db.select({ id: creatorProfiles.id }).from(creatorProfiles).where(and(
           eq(creatorProfiles.id, conversation.creatorProfileId),
           eq(creatorProfiles.userId, session.user.id),
@@ -94,24 +102,52 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
 
   try {
-    const [savedMessage] = await authorized.db.insert(messages).values({
-      conversationId: authorized.conversation.id,
-      senderUserId: authorized.session.user.id,
-      body: parsed.data.body,
-    }).returning({
-      id: messages.id,
-      body: messages.body,
-      createdAt: messages.createdAt,
-      senderUserId: messages.senderUserId,
+    const savedMessage = await authorized.db.transaction(async (tx) => {
+      const [message] = await tx.insert(messages).values({
+        conversationId: authorized.conversation.id,
+        senderUserId: authorized.session.user.id,
+        body: parsed.data.body,
+      }).returning({
+        id: messages.id,
+        body: messages.body,
+        createdAt: messages.createdAt,
+        senderUserId: messages.senderUserId,
+      });
+
+      if (!message) {
+        throw new Error("Message save did not return a message.");
+      }
+
+      const [recipient] = authorized.session.user.accountType === "ADVERTISER"
+        ? await tx
+            .select({ userId: creatorProfiles.userId })
+            .from(creatorProfiles)
+            .where(eq(creatorProfiles.id, authorized.conversation.creatorProfileId))
+            .limit(1)
+        : await tx
+            .select({ userId: brandProfiles.userId })
+            .from(brandProfiles)
+            .where(eq(brandProfiles.id, authorized.conversation.brandProfileId))
+            .limit(1);
+      if (!recipient) {
+        throw new Error("The other conversation participant could not be found.");
+      }
+
+      await tx.insert(userNotifications).values({
+        userId: recipient.userId,
+        ...createNewMessageNotification({
+          messageId: message.id,
+          senderName: authorized.session.user.name,
+          body: parsed.data.body,
+        }),
+      }).onConflictDoNothing();
+
+      await tx.update(conversations)
+        .set({ updatedAt: new Date() })
+        .where(eq(conversations.id, authorized.conversation.id));
+
+      return message;
     });
-
-    if (!savedMessage) {
-      throw new Error("Message save did not return a message.");
-    }
-
-    await authorized.db.update(conversations)
-      .set({ updatedAt: new Date() })
-      .where(eq(conversations.id, authorized.conversation.id));
 
     return NextResponse.json({
       message: { ...savedMessage, senderName: authorized.session.user.name },

@@ -172,8 +172,8 @@ export default function AdminSubscriptionDashboard() {
             >
               <RefreshCw size={13} aria-hidden="true" /> Refresh
             </button>
-            <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/brand/dashboard">
-              <ArrowLeft size={13} aria-hidden="true" /> Brand dashboard
+            <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/admin">
+              <ArrowLeft size={13} aria-hidden="true" /> Admin dashboard
             </Link>
           </div>
         </header>
@@ -190,7 +190,7 @@ export default function AdminSubscriptionDashboard() {
                     <h2 className="font-display text-[16px] font-semibold text-ink">{plan.name}</h2>
                     {plan.popular && <span className="text-[8px] font-bold tracking-wide text-green-800">MOST POPULAR</span>}
                   </div>
-                  <p className="mt-2 text-[10px] text-stone-600">NPR {plan.amount} · {plan.durationDays} days · {plan.profileLimit} unique profiles</p>
+                  <p className="mt-2 text-[10px] text-stone-600">NPR {plan.amount} · {plan.durationDays} days · {plan.profileLimit} additional unlocks</p>
                 </article>
               ))}
             </section>

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     if (!appUrl) return NextResponse.json({ error: "The app URL is not configured." }, { status: 503 });
     return NextResponse.redirect(new URL("/login/influencer", appUrl));
   }
-  if (session.user.role !== "influencer") {
+  if (session.user.role !== "USER" || session.user.accountType !== "INFLUENCER") {
     return NextResponse.json({ error: "Only creator accounts can connect a YouTube channel." }, { status: 403 });
   }
 

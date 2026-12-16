@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   jsonb,
   pgTable,
@@ -20,11 +21,17 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("emailVerified").notNull().default(false),
   image: text("image"),
-  role: text("role").notNull().default("influencer"),
+  role: text("role").notNull().default("USER"),
+  accountType: text("accountType").notNull().default("INFLUENCER"),
+  status: text("status").notNull().default("active"),
   termsAccepted: boolean("termsAccepted").notNull().default(false),
   createdAt: timestampColumn("createdAt").notNull().defaultNow(),
   updatedAt: timestampColumn("updatedAt").notNull().defaultNow(),
-});
+}, (table) => [
+  check("user_role_check", sql`${table.role} IN ('ADMIN', 'USER')`),
+  check("user_account_type_check", sql`${table.accountType} IN ('INFLUENCER', 'ADVERTISER')`),
+  check("user_status_check", sql`${table.status} IN ('active', 'suspended')`),
+]);
 
 export const session = pgTable(
   "session",
@@ -117,6 +124,8 @@ export const billingPayments = pgTable(
     packageId: text("package_id").notNull(),
     packageName: text("package_name").notNull(),
     amount: integer("amount").notNull(),
+    durationDays: integer("duration_days").notNull(),
+    profileLimit: integer("profile_limit").notNull(),
     currency: text("currency").notNull().default("NPR"),
     productCode: text("product_code").notNull(),
     transactionUuid: text("transaction_uuid").notNull(),
@@ -130,6 +139,7 @@ export const billingPayments = pgTable(
     updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    check("billing_payments_package_snapshot_positive", sql`${table.amount} > 0 AND ${table.durationDays} > 0 AND ${table.profileLimit} > 0`),
     uniqueIndex("billing_payments_transaction_uuid_idx").on(table.transactionUuid),
     uniqueIndex("billing_payments_brand_idempotency_idx").on(table.brandProfileId, table.idempotencyKey),
     uniqueIndex("billing_payments_one_pending_per_brand_idx")
@@ -151,6 +161,7 @@ export const brandSubscriptions = pgTable(
     amount: integer("amount").notNull(),
     currency: text("currency").notNull().default("NPR"),
     transactionUuid: text("transaction_uuid").notNull().unique(),
+    durationDays: integer("duration_days").notNull(),
     startsAt: timestampColumn("starts_at").notNull(),
     expiresAt: timestampColumn("expires_at").notNull(),
     profileLimit: integer("profile_limit").notNull(),
@@ -160,6 +171,7 @@ export const brandSubscriptions = pgTable(
     updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    check("brand_subscriptions_duration_days_positive", sql`${table.durationDays} > 0`),
     index("brand_subscriptions_brand_status_idx").on(table.brandProfileId, table.status),
     index("brand_subscriptions_expires_at_idx").on(table.expiresAt),
     uniqueIndex("brand_subscriptions_one_active_per_brand_idx")
@@ -236,6 +248,52 @@ export const subscriptionAdminAuditLogs = pgTable(
   (table) => [
     index("subscription_admin_audit_logs_brand_created_idx").on(table.brandProfileId, table.createdAt),
     index("subscription_admin_audit_logs_subscription_idx").on(table.subscriptionId),
+  ],
+);
+
+export const adminActivityLogs = pgTable(
+  "admin_activity_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    actorEmail: text("actor_email").notNull(),
+    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "set null" }),
+    targetUserEmail: text("target_user_email"),
+    action: text("action").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("admin_activity_logs_actor_created_idx").on(table.actorUserId, table.createdAt),
+    index("admin_activity_logs_target_created_idx").on(table.targetUserId, table.createdAt),
+  ],
+);
+
+export const platformSettings = pgTable(
+  "platform_settings",
+  {
+    key: text("key").primaryKey(),
+    value: jsonb("value").$type<boolean | string | number>().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("platform_settings_updated_idx").on(table.updatedAt)],
+);
+
+export const subscriptionPackageSettings = pgTable(
+  "subscription_package_settings",
+  {
+    packageId: text("package_id").primaryKey(),
+    enabled: boolean("enabled").notNull().default(true),
+    amount: integer("amount").notNull(),
+    durationDays: integer("duration_days").notNull(),
+    profileLimit: integer("profile_limit").notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    check("subscription_package_settings_values_positive", sql`${table.amount} > 0 AND ${table.durationDays} > 0 AND ${table.profileLimit} > 0`),
+    index("subscription_package_settings_updated_idx").on(table.updatedAt),
   ],
 );
 
@@ -389,4 +447,7 @@ export const schema = {
   subscriptionProfileUnlocks,
   userNotifications,
   subscriptionAdminAuditLogs,
+  adminActivityLogs,
+  platformSettings,
+  subscriptionPackageSettings,
 };

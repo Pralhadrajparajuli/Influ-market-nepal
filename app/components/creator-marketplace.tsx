@@ -13,17 +13,16 @@ import {
   Users,
 } from "lucide-react";
 import { z } from "zod";
+import { FREE_CREATOR_PROFILE_LIMIT } from "@/lib/creator-access-rules";
 import {
   formatCompactCount,
   formatMetricPercent,
   getEngagementRating,
   getFollowerMetricLabel,
 } from "@/lib/social-metrics";
-import { marketplaceCreators, type MarketplaceCreator } from "./creator-marketplace-data";
-import { creatorPlatforms } from "./creator-profile-data";
+import { creatorPlatforms, type CreatorProfile } from "./creator-profile-data";
 import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
 import { formControlClassName } from "./tailwind-classes";
-import { SUBSCRIPTION_PACKAGES } from "@/lib/subscription-packages";
 
 const socialMetricsSchema = z.object({
   followerCount: z.number().nullable().optional(),
@@ -36,10 +35,11 @@ const databaseCreatorSchema = z.object({
   id: z.string(),
   isUnlocked: z.boolean(),
   hasAccess: z.boolean(),
+  isFreeAccess: z.boolean(),
   username: z.string().optional(),
   displayName: z.string().optional(),
   location: z.string().optional(),
-  contentCategory: z.string(),
+  contentCategory: z.string().optional(),
   bio: z.string().optional(),
   contactEmail: z.string().optional(),
   showContactEmail: z.boolean().optional(),
@@ -68,27 +68,20 @@ const databaseCreatorsResponseSchema = z.object({
   }).nullable().optional(),
 });
 
-const checkoutResponseSchema = z.object({
-  action: z.string().url(),
-  fields: z.record(z.string(), z.string()),
-});
-
-type CreatorCard = MarketplaceCreator & {
-  isDatabaseProfile: boolean;
-  profileId: string | null;
+type CreatorCard = CreatorProfile & {
+  profileId: string;
   isUnlocked: boolean;
   hasAccess: boolean;
+  isFreeAccess: boolean;
+  totalFollowers: number;
+  followerLabel: string;
   displayTotalFollowers: number | null;
   averageViewsPerPost: number | null;
   averageLikesPerPost: number | null;
   engagementRate: number | null;
 };
 
-type CreatorMarketplaceProps = {
-  paymentStatus?: string;
-};
-
-export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplaceProps) {
+export default function CreatorMarketplace() {
   const [databaseCreators, setDatabaseCreators] = useState<CreatorCard[]>([]);
   const [isLoadingCreators, setIsLoadingCreators] = useState(true);
   const [query, setQuery] = useState("");
@@ -99,7 +92,6 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
   const [activeSubscription, setActiveSubscription] = useState<z.infer<typeof databaseCreatorsResponseSchema>["activeSubscription"]>(null);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
-  const [purchasingPackageId, setPurchasingPackageId] = useState<string | null>(null);
   const [unlockingCreatorId, setUnlockingCreatorId] = useState<string | null>(null);
 
   const loadCreators = useCallback(async (signal?: AbortSignal) => {
@@ -122,7 +114,7 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
       username: creator.username ?? `locked-${creator.id}`,
       displayName: creator.displayName ?? "",
       location: creator.location ?? "",
-      contentCategory: creator.contentCategory,
+      contentCategory: creator.contentCategory ?? "",
       bio: creator.bio ?? "",
       contactEmail: creator.contactEmail ?? "",
       showContactEmail: creator.showContactEmail ?? false,
@@ -131,6 +123,7 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
       profileId: creator.id,
       isUnlocked: creator.isUnlocked,
       hasAccess: creator.hasAccess,
+      isFreeAccess: creator.isFreeAccess,
       totalFollowers: creator.totalFollowers ?? 0,
       displayTotalFollowers: creator.totalFollowers ?? null,
       averageViewsPerPost: creator.averageViewsPerPost ?? null,
@@ -139,7 +132,6 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
       followerLabel: creator.totalFollowers === null || creator.totalFollowers === undefined
         ? "Not listed"
         : formatCompactCount(creator.totalFollowers),
-      isDatabaseProfile: true,
     })));
   }, []);
 
@@ -157,49 +149,6 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
 
     return () => controller.abort();
   }, [loadCreators]);
-
-  async function beginCheckout(packageId: string) {
-    setPurchasingPackageId(packageId);
-    setNotice("");
-    try {
-      const response = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": globalThis.crypto.randomUUID(),
-        },
-        body: JSON.stringify({ packageId }),
-      });
-      const result: unknown = await response.json();
-      if (!response.ok) {
-        const errorMessage =
-          typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
-            ? result.error
-            : "Unable to start eSewa checkout.";
-        throw new Error(errorMessage);
-      }
-
-      const checkout = checkoutResponseSchema.safeParse(result);
-      if (!checkout.success) throw new Error("The eSewa checkout response was invalid.");
-
-      const form = document.createElement("form");
-      form.method = "POST";
-      form.action = checkout.data.action;
-      for (const [name, value] of Object.entries(checkout.data.fields)) {
-        const input = document.createElement("input");
-        input.type = "hidden";
-        input.name = name;
-        input.value = value;
-        form.appendChild(input);
-      }
-      document.body.appendChild(form);
-      form.submit();
-    } catch (error) {
-      console.error("Could not start eSewa checkout.", error);
-      setNotice(error instanceof Error ? error.message : "Unable to start eSewa checkout.");
-      setPurchasingPackageId(null);
-    }
-  }
 
   async function unlockCreatorProfile(creatorProfileId: string) {
     setUnlockingCreatorId(creatorProfileId);
@@ -220,7 +169,7 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
       }
 
       await loadCreators();
-      setNotice("Creator profile unlocked. You can reopen it from your saved history after renewing.");
+      setNotice("Creator profile unlocked for your active package.");
     } catch (error) {
       console.error("Could not unlock creator profile.", error);
       setNotice(error instanceof Error ? error.message : "Unable to unlock this creator profile.");
@@ -229,44 +178,25 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
     }
   }
 
-  const creators = useMemo(() => {
-    const storedCreatorUsernames = new Set(databaseCreators.map((creator) => creator.username));
-    const sampleCreators = marketplaceCreators
-      .filter((creator) => !storedCreatorUsernames.has(creator.username))
-      .map((creator) => ({
-        ...creator,
-        isDatabaseProfile: false,
-        profileId: null,
-        isUnlocked: true,
-        hasAccess: true,
-        displayTotalFollowers: creator.totalFollowers,
-        averageViewsPerPost: null,
-        averageLikesPerPost: null,
-        engagementRate: null,
-      }));
-    return [...databaseCreators, ...sampleCreators];
-  }, [databaseCreators]);
+  const creators = databaseCreators;
   const contentCategories = useMemo(
-    () => ["All categories", ...Array.from(new Set(creators.map((creator) => creator.contentCategory)))],
+    () => ["All categories", ...Array.from(new Set(creators
+      .filter((creator) => creator.hasAccess)
+      .map((creator) => creator.contentCategory)))],
     [creators],
   );
   const platforms = useMemo(
-    () => ["All platforms", ...Array.from(new Set(creators.flatMap((creator) => creator.socialAccounts.map((account) => account.platform))))],
+    () => ["All platforms", ...Array.from(new Set(creators
+      .filter((creator) => creator.hasAccess)
+      .flatMap((creator) => creator.socialAccounts.map((account) => account.platform))))],
     [creators],
   );
-  const paymentStatusMessages: Record<string, string> = {
-    successful: "eSewa verified your payment and activated your package.",
-    pending: "Payment is still pending. Creator access will remain locked until eSewa verifies it.",
-    failed: "eSewa did not complete the payment. No package was activated.",
-    cancelled: "The eSewa payment was cancelled. No package was activated.",
-    unverified: "We could not verify this payment yet. No package was activated; verification will retry.",
-  };
-
   const filteredCreators = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     const minimum = Number(minimumFollowers);
 
     return creators.filter((creator) => {
+      if (!creator.hasAccess) return false;
       const matchesQuery =
         !normalizedQuery ||
         creator.displayName.toLowerCase().includes(normalizedQuery) ||
@@ -281,39 +211,31 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
       return matchesQuery && matchesCategory && matchesPlatform && matchesFollowers;
     });
   }, [contentCategory, creators, minimumFollowers, platform, query]);
+  const lockedCreators = useMemo(
+    () => creators.filter((creator) => !creator.hasAccess),
+    [creators],
+  );
+  const canUnlockMore = Boolean(
+    activeSubscription &&
+    activeSubscription.unlockedProfileCount < activeSubscription.profileLimit,
+  );
 
   return (
-    <section className="mt-7 rounded-2xl border border-stone-200 bg-gradient-to-b from-white to-[#fbfcf8] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" aria-labelledby="creator-marketplace-title">
+    <section className="mt-7 rounded-2xl border border-stone-200 bg-gradient-to-b from-white to-[#fbfcf8] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" aria-label="Creator discovery">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="inline-flex items-center gap-2 rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
             <Sparkles size={13} aria-hidden="true" /> CREATOR DISCOVERY
           </p>
-          <h2 id="creator-marketplace-title" className="mt-3 font-display text-[clamp(28px,3vw,34px)] font-semibold tracking-[-1.2px] text-ink">
-            Find your next collaborator.
-          </h2>
           <p className="mt-2 max-w-[620px] text-[11px] leading-6 text-stone-500">
-            Find creators by category, platform, and audience size. Unlock unique creator profiles with a package, then start a conversation.
+            Find creators by category, platform, and audience size. Two eligible profiles rotate into free access each day; packages unlock additional profiles without using free-access slots.
           </p>
         </div>
         <span className={`inline-flex w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-[9px] font-bold ${hasPackage ? "border-green-200 bg-green-50 text-green-900" : "border-[#eedcae] bg-[#fff9e9] text-[#805d19]"}`}>
           {hasPackage ? <Check size={13} aria-hidden="true" /> : <LockKeyhole size={13} aria-hidden="true" />}
-          {hasPackage ? `${activeSubscription?.packageName ?? "Package"} access active` : "Preview access"}
+          {hasPackage ? `${activeSubscription?.packageName ?? "Package"} access active` : `Up to ${FREE_CREATOR_PROFILE_LIMIT} free profiles`}
         </span>
       </div>
-
-      {paymentStatus && paymentStatusMessages[paymentStatus] && (
-        <p
-          className={`mt-4 rounded-lg border px-4 py-3 text-[10px] ${
-            paymentStatus === "successful"
-              ? "border-green-200 bg-green-50 text-green-900"
-              : "border-amber-200 bg-amber-50 text-amber-900"
-          }`}
-          role="status"
-        >
-          {paymentStatusMessages[paymentStatus]}
-        </p>
-      )}
 
       {activeSubscription && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-[10px] text-green-950">
@@ -367,9 +289,9 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[9px] text-stone-500">
-          <Filter size={13} aria-hidden="true" /> {filteredCreators.length} creators match
+          <Filter size={13} aria-hidden="true" /> {filteredCreators.length} visible match · {lockedCreators.length} locked
         </p>
-        {filteredCreators.length !== creators.length && (
+        {(query || contentCategory !== "All categories" || platform !== "All platforms" || minimumFollowers !== "0") && (
           <button className="text-[9px] font-bold text-green-900 underline underline-offset-4" type="button" onClick={() => {
             setQuery("");
             setContentCategory("All categories");
@@ -385,11 +307,17 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
         <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500" role="status">
           Loading creator profiles…
         </p>
-      ) : filteredCreators.length > 0 ? (
+      ) : filteredCreators.length > 0 || lockedCreators.length > 0 ? (
+        <>
+        {filteredCreators.length === 0 && creators.length > 0 && (
+          <p className="mt-4 rounded-lg border border-stone-200 bg-stone-50 p-4 text-center text-[10px] text-stone-500">
+            No available creators match these filters. Locked profiles remain listed below.
+          </p>
+        )}
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredCreators.map((creator) => {
             const creatorIndex = creators.findIndex((item) => item.username === creator.username);
-            const canView = creator.isDatabaseProfile ? creator.hasAccess : true;
+            const canView = creator.hasAccess;
             const preferredPlatform = selectedPlatforms[creator.username];
             const activeAccount =
               creator.socialAccounts.find((account) => account.platform === preferredPlatform) ??
@@ -444,6 +372,11 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
                       {creator.contentCategory}
                     </span>
                   )}
+                  {creator.isFreeAccess && (
+                    <span className="absolute right-3 top-3 rounded-full bg-lime px-2.5 py-1 text-[8px] font-bold text-[#14231a]">
+                      FREE
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -462,11 +395,9 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
 
                   {!canView && (
                     <p className="mt-3 line-clamp-2 text-[10px] leading-5 text-stone-500">
-                      {creator.isUnlocked
-                        ? "Previously unlocked and saved. Renew a package to restore access."
-                        : hasPackage
-                          ? "Use one profile from your active package to view these details."
-                          : "Choose a package to unlock creator details."}
+                      {hasPackage
+                        ? "Use one profile from your active package to view these details."
+                        : "Choose a package to unlock creator details."}
                     </p>
                   )}
 
@@ -568,7 +499,7 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
                         View creator profile <ArrowUpRight size={13} aria-hidden="true" />
                       </Link>
                     ) : (
-                      creator.isDatabaseProfile && hasPackage && creator.profileId ? (
+                      hasPackage && creator.profileId ? (
                         <button
                           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2] disabled:cursor-not-allowed disabled:opacity-60"
                           type="button"
@@ -579,7 +510,7 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
                           {unlockingCreatorId === creator.profileId ? "Unlocking…" : "Unlock profile"}
                         </button>
                       ) : (
-                        <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2]" href="#package-access">
+                        <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2]" href="/brand/dashboard/subscriptions#package-access">
                           <LockKeyhole size={13} aria-hidden="true" /> View package options
                         </Link>
                       )
@@ -590,61 +521,86 @@ export default function CreatorMarketplace({ paymentStatus }: CreatorMarketplace
             );
           })}
         </div>
+        {lockedCreators.length > 0 && (
+          <section className="mt-7" aria-labelledby="locked-creators-title">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <p className="text-[8px] font-bold tracking-[1.4px] text-stone-400">MORE TO DISCOVER</p>
+                <h3 id="locked-creators-title" className="mt-1 font-display text-[18px] font-semibold text-ink">
+                  Locked creator profiles
+                </h3>
+              </div>
+              <span className="rounded-full bg-stone-100 px-3 py-1 text-[8px] font-semibold text-stone-500">
+                {lockedCreators.length} hidden until unlocked
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {lockedCreators.map((creator) => {
+                const card = (
+                  <>
+                    <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#edf1e8] text-stone-500">
+                      <LockKeyhole size={20} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[10px] font-bold text-ink">Influencer profile</span>
+                      <span className="mt-1 block text-[9px] leading-4 text-stone-500">
+                        {canUnlockMore
+                          ? "Use an available profile unlock to view this creator."
+                          : hasPackage
+                            ? "Your package limit is used. Upgrade to unlock more."
+                            : "Choose a package to view this creator."}
+                      </span>
+                      <span className="mt-2 inline-flex items-center gap-1 text-[8px] font-bold text-green-900">
+                        {canUnlockMore ? "Unlock profile" : "View access plans"}
+                        <ArrowUpRight size={11} aria-hidden="true" />
+                      </span>
+                    </span>
+                  </>
+                );
+
+                if (canUnlockMore && !creator.isUnlocked) {
+                  return (
+                    <article
+                      key={creator.profileId}
+                      className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
+                    >
+                      {card}
+                      <button
+                        className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#d8e2d0] bg-[#f2f6ec] px-3 text-[8px] font-bold text-green-900 transition hover:bg-[#e8f0db] disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        disabled={unlockingCreatorId !== null}
+                        onClick={() => void unlockCreatorProfile(creator.profileId)}
+                      >
+                        {unlockingCreatorId === creator.profileId ? "Unlocking…" : "Unlock"}
+                      </button>
+                    </article>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={creator.profileId}
+                    href="/brand/dashboard/subscriptions#package-access"
+                    aria-label={hasPackage
+                      ? "View subscription plans to upgrade and unlock a creator profile"
+                      : "View subscription plans to unlock a creator profile"}
+                    className="flex items-center gap-3 rounded-xl border border-dashed border-stone-300 bg-white/80 p-4 transition hover:border-green-800 hover:bg-white hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+                  >
+                    {card}
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+        </>
       ) : (
         <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500">
-          No creators match these filters. Try widening your search.
+          {creators.length === 0
+            ? "No public creator profiles are available yet. Influencers must complete a profile and make it public to appear here."
+            : "No creators match these filters. Try widening your search."}
         </p>
       )}
-
-      <section id="package-access" className="relative mt-7 scroll-mt-6 overflow-hidden rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 text-white shadow-[0_18px_50px_rgba(20,35,26,.18)] sm:p-7" aria-labelledby="package-access-title">
-          <div className="pointer-events-none absolute -right-16 -top-24 size-64 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
-          <div className="relative">
-            <div className="mb-5">
-              <p className="inline-flex items-center gap-2 rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
-                <Sparkles size={14} aria-hidden="true" /> CREATOR ACCESS PLANS
-              </p>
-              <h3 id="package-access-title" className="mt-3 font-display text-[26px] font-semibold tracking-[-.8px] text-white">
-                {hasPackage ? "Renew or upgrade your package" : "Choose a package"}
-              </h3>
-              <p className="mt-2 max-w-[650px] text-[10px] leading-5 text-white/65">
-                Pay securely through eSewa. Package prices, durations, and unique profile limits are verified on the server.
-              </p>
-            </div>
-            <div className="grid gap-4 md:grid-cols-3">
-              {SUBSCRIPTION_PACKAGES.map((plan) => (
-                <article
-                  className={`flex flex-col rounded-xl border bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-xl ${
-                    plan.popular ? "border-lime/70 ring-2 ring-lime/25" : "border-white/70"
-                  }`}
-                  key={plan.id}
-                >
-                  {plan.popular && <span className="mb-2 text-[8px] font-bold tracking-[1.2px] text-green-800">MOST POPULAR</span>}
-                  <h4 className="font-display text-[18px] font-semibold text-ink">{plan.name}</h4>
-                  <p className="mt-3">
-                    <span className="font-display text-[25px] font-semibold tracking-[-.8px] text-ink">
-                      NPR {plan.amount.toLocaleString("en-NP")}
-                    </span>
-                    <span className="ml-1 text-[9px] text-stone-500">/ package</span>
-                  </p>
-                  <p className="mt-3 min-h-10 text-[10px] leading-5 text-stone-600">
-                    {plan.durationDays} days of access · Up to {plan.profileLimit} unique full influencer profiles
-                  </p>
-                  <button
-                    className="mt-4 inline-flex min-h-10 items-center justify-center rounded-md border border-[#d8e2d0] bg-[#f2f6ec] px-3 text-[9px] font-bold text-green-900 disabled:cursor-wait disabled:opacity-60"
-                    type="button"
-                    disabled={purchasingPackageId !== null}
-                    onClick={() => void beginCheckout(plan.id)}
-                  >
-                    {purchasingPackageId === plan.id ? "Redirecting to eSewa…" : "Continue with eSewa"}
-                  </button>
-                </article>
-              ))}
-            </div>
-            <p className="mt-4 text-[9px] text-white/55">
-              Upgrades take effect immediately and preserve any remaining active time. Saved profiles restore automatically and do not use the new package’s unlock limit.
-            </p>
-          </div>
-      </section>
 
       {notice && <p className="mt-4 rounded border border-lime-strong bg-lime/15 px-3 py-2 text-[10px] text-green-900" role="status">{notice}</p>}
     </section>

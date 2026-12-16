@@ -21,7 +21,7 @@ export async function runSubscriptionMaintenance() {
         'subscription-expired:' || expired_subscriptions.id::text,
         'subscription_expired',
         'Subscription expired',
-        expired_subscriptions.package_name || ' access expired. Renew a package to restore your saved creator profiles.'
+        expired_subscriptions.package_name || ' access expired. Profiles unlocked with this package are now locked; purchase a package to unlock profiles again. Existing conversations remain available.'
       FROM expired_subscriptions
       INNER JOIN brand_profiles ON brand_profiles.id = expired_subscriptions.brand_profile_id
       ON CONFLICT (user_id, event_key) DO NOTHING
@@ -37,7 +37,7 @@ export async function runSubscriptionMaintenance() {
         'subscription-reminder-24h:' || subscriptions.id::text AS event_key,
         'subscription_expiring' AS type,
         'Subscription expires in 24 hours' AS title,
-        subscriptions.package_name || ' access expires within 24 hours. Renew to keep viewing your saved creator profiles.' AS message
+        subscriptions.package_name || ' access expires within 24 hours. Profiles unlocked with this package will lock at expiry; a new package grants a new profile allowance. Existing conversations remain available.' AS message
       FROM brand_subscriptions AS subscriptions
       INNER JOIN brand_profiles ON brand_profiles.id = subscriptions.brand_profile_id
       WHERE subscriptions.status = 'active'
@@ -49,7 +49,7 @@ export async function runSubscriptionMaintenance() {
         'subscription-reminder-12h:' || subscriptions.id::text,
         'subscription_expiring',
         'Subscription expires in 12 hours',
-        subscriptions.package_name || ' access expires within 12 hours. Renew to keep viewing your saved creator profiles.'
+        subscriptions.package_name || ' access expires within 12 hours. Profiles unlocked with this package will lock at expiry; a new package grants a new profile allowance. Existing conversations remain available.'
       FROM brand_subscriptions AS subscriptions
       INNER JOIN brand_profiles ON brand_profiles.id = subscriptions.brand_profile_id
       WHERE subscriptions.status = 'active'
@@ -61,7 +61,7 @@ export async function runSubscriptionMaintenance() {
         'subscription-reminder-1h:' || subscriptions.id::text,
         'subscription_expiring',
         'Subscription expires in 1 hour',
-        subscriptions.package_name || ' access expires within 1 hour. Renew to keep viewing your saved creator profiles.'
+        subscriptions.package_name || ' access expires within 1 hour. Profiles unlocked with this package will lock at expiry; a new package grants a new profile allowance. Existing conversations remain available.'
       FROM brand_subscriptions AS subscriptions
       INNER JOIN brand_profiles ON brand_profiles.id = subscriptions.brand_profile_id
       WHERE subscriptions.status = 'active'

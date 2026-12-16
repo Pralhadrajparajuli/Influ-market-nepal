@@ -3,24 +3,26 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { CreatorPlatform, CreatorProfile } from "../../components/creator-profile-data";
-import { marketplaceCreators } from "../../components/creator-marketplace-data";
 import CreatorPublicProfile from "../../components/creator-public-profile";
 import { getAuth } from "@/lib/auth";
+import {
+  getFreeCreatorProfileIds,
+  isEligibleCreatorProfile,
+} from "@/lib/creator-access";
+import { canAdvertiserViewCreatorProfile } from "@/lib/creator-access-rules";
 import { getDatabase } from "@/lib/db";
 import {
   brandProfiles,
   creatorProfiles,
   socialAccounts,
-  unlockedCreatorProfiles,
 } from "@/lib/db/schema";
 import { parseSocialMetrics } from "@/lib/social-metrics";
-import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
+import {
+  getActiveSubscriptionForBrand,
+  hasSubscriptionUnlockedCreatorProfile,
+} from "@/lib/subscriptions";
 
 export const dynamicParams = true;
-
-export function generateStaticParams() {
-  return marketplaceCreators.map(({ username }) => ({ username }));
-}
 
 export function generateMetadata(): Metadata {
   return {
@@ -48,6 +50,7 @@ export default async function InfluencerPublicProfilePage({
 }) {
   const { username } = await params;
   const session = await getAuth().api.getSession({ headers: await headers() });
+  if (session?.user.role === "ADMIN") redirect("/admin");
   const db = getDatabase();
   const [profile] = await db
     .select({
@@ -68,34 +71,39 @@ export default async function InfluencerPublicProfilePage({
     .where(sql`lower(${creatorProfiles.username}) = ${username.toLowerCase()}`)
     .limit(1);
 
-  const isOwner = Boolean(profile && session?.user.role === "influencer" && profile.userId === session.user.id);
+  if (!profile) notFound();
+
+  const isOwner = Boolean(profile && session?.user.role === "USER" && session.user.accountType === "INFLUENCER" && profile.userId === session.user.id);
   if (profile && !profile.isPublic && !isOwner) notFound();
+  if (profile && !isOwner && !(await isEligibleCreatorProfile(profile.id))) notFound();
 
   let hasActivePackage = false;
   let hasUnlockedProfile = false;
-  if (profile && session?.user.role === "brand") {
+  let hasFreeAccess = false;
+  if (profile && session?.user.role === "USER" && session.user.accountType === "ADVERTISER") {
     const [brandProfile] = await db
       .select({ id: brandProfiles.id })
       .from(brandProfiles)
       .where(eq(brandProfiles.userId, session.user.id))
       .limit(1);
     if (brandProfile) {
+      hasFreeAccess = (await getFreeCreatorProfileIds()).has(profile.id);
       const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
       hasActivePackage = Boolean(activeSubscription);
       if (activeSubscription) {
-        const [unlock] = await db
-          .select({ id: unlockedCreatorProfiles.id })
-          .from(unlockedCreatorProfiles)
-          .where(and(
-            eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
-            eq(unlockedCreatorProfiles.creatorProfileId, profile.id),
-          ))
-          .limit(1);
-        hasUnlockedProfile = Boolean(unlock);
+        hasUnlockedProfile = await hasSubscriptionUnlockedCreatorProfile(activeSubscription.id, profile.id);
       }
     }
   }
-  const canViewProfile = isOwner || (session?.user.role === "brand" && hasActivePackage && hasUnlockedProfile);
+  const canViewProfile = isOwner || (
+    session?.user.role === "USER" &&
+    session.user.accountType === "ADVERTISER" &&
+    canAdvertiserViewCreatorProfile({
+      hasFreeAccess,
+      hasActiveSubscription: hasActivePackage,
+      hasCurrentSubscriptionUnlock: hasUnlockedProfile,
+    })
+  );
 
   let initialProfile: CreatorProfile | undefined;
   if (profile && canViewProfile) {
@@ -133,7 +141,7 @@ export default async function InfluencerPublicProfilePage({
     };
   }
 
-  if (session?.user.role === "influencer") {
+  if (session?.user.role === "USER" && session.user.accountType === "INFLUENCER") {
     const [ownProfile] = await getDatabase()
       .select({ username: creatorProfiles.username })
       .from(creatorProfiles)
@@ -147,7 +155,7 @@ export default async function InfluencerPublicProfilePage({
 
     return <CreatorPublicProfile username={username} isOwner initialProfile={initialProfile} />;
   }
-  if (session && session.user.role !== "brand") redirect("/login/brand");
+  if (session && (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER")) redirect("/login/brand");
   return (
     <CreatorPublicProfile
       username={username}
@@ -155,8 +163,8 @@ export default async function InfluencerPublicProfilePage({
       isLocked={Boolean(profile && !canViewProfile)}
       hasActivePackage={hasActivePackage}
       creatorProfileId={profile?.id}
-      isHiringTeam={session?.user.role === "brand"}
-      viewerUserId={session?.user.role === "brand" ? session.user.id : undefined}
+      isHiringTeam={session?.user.role === "USER" && session.user.accountType === "ADVERTISER"}
+      viewerUserId={session?.user.role === "USER" && session.user.accountType === "ADVERTISER" ? session.user.id : undefined}
     />
   );
 }

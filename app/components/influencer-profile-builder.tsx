@@ -157,7 +157,11 @@ export default function InfluencerProfileBuilder() {
             window.location.replace("/login/influencer");
             return;
           }
-          if (data.user.role !== "influencer") {
+          if (data.user.role === "ADMIN") {
+            window.location.replace("/admin");
+            return;
+          }
+          if (data.user.role !== "USER" || data.user.accountType !== "INFLUENCER") {
             window.location.replace("/brand/dashboard");
             return;
           }
@@ -225,7 +229,11 @@ export default function InfluencerProfileBuilder() {
             window.location.replace("/login/influencer");
             return;
           }
-          if (data.user.role !== "influencer") {
+          if (data.user.role === "ADMIN") {
+            window.location.replace("/admin");
+            return;
+          }
+          if (data.user.role !== "USER" || data.user.accountType !== "INFLUENCER") {
             window.location.replace("/brand/dashboard");
             return;
           }

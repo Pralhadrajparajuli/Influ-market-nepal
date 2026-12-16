@@ -14,7 +14,7 @@ import {
   parseMetricNumber,
   type StoredSocialMetrics,
 } from "@/lib/social-metrics";
-import type { AccountRole } from "./account-types";
+import { toAccountRole, toAccountType, type AccountRole } from "./account-types";
 import {
   creatorContentCategories,
   PENDING_CREATOR_OAUTH_DRAFT_KEY,
@@ -231,8 +231,13 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
           window.location.replace(`/login/${role}`);
           return;
         }
-        if (data.user.role !== role) {
-          window.location.replace(data.user.role === "influencer" ? "/influencer/dashboard" : "/brand/dashboard");
+        if (data.user.role === "ADMIN") {
+          window.location.replace("/admin");
+          return;
+        }
+        const signedInRole = toAccountRole(data.user.accountType);
+        if (data.user.role !== "USER" || signedInRole !== role) {
+          window.location.replace(signedInRole === "influencer" ? "/influencer/dashboard" : "/brand/dashboard");
           return;
         }
 
@@ -359,7 +364,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
           name: values.name,
           email: values.email,
           password: values.password,
-          role,
+          accountType: toAccountType(role),
           termsAccepted: values.terms,
         });
 
@@ -427,7 +432,7 @@ export default function RegistrationForm({ role }: RegistrationFormProps) {
         errorCallbackURL: `/register/${role}`,
         requestSignUp: true,
         additionalData: {
-          role,
+          accountType: toAccountType(role),
           ...(watch("terms") ? { termsAccepted: true } : {}),
         },
       });

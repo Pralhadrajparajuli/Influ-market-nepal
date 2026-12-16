@@ -43,7 +43,8 @@ export const metadata: Metadata = {
 export default async function InfluencerDashboardPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login/influencer");
-  if (session.user.role !== "influencer") redirect("/brand/dashboard");
+  if (session.user.role === "ADMIN") redirect("/admin");
+  if (session.user.role !== "USER" || session.user.accountType !== "INFLUENCER") redirect("/brand/dashboard");
 
   const db = getDatabase();
   const [profile] = await db
@@ -89,7 +90,7 @@ export default async function InfluencerDashboardPage() {
                 Welcome, {session.user.name}.
               </h1>
               <p className="max-w-[570px] text-[12px] leading-7 text-white/65">
-                Your account is ready. Create a public profile to introduce yourself to brands.
+                Your account is ready, but brands cannot discover you until you create a profile and make it public.
               </p>
               <div className="mt-6 max-w-[500px] rounded-xl border border-white/10 bg-white/[0.07] p-4 backdrop-blur-sm">
                 <span className="text-[8px] font-bold tracking-[1.2px] text-lime/80">SUGGESTED USERNAME</span>

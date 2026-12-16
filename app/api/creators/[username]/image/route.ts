@@ -1,9 +1,17 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
+import {
+  getFreeCreatorProfileIds,
+  isEligibleCreatorProfile,
+} from "@/lib/creator-access";
+import { canAdvertiserViewCreatorProfile } from "@/lib/creator-access-rules";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, creatorProfiles, unlockedCreatorProfiles } from "@/lib/db/schema";
-import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
+import { brandProfiles, creatorProfiles } from "@/lib/db/schema";
+import {
+  getActiveSubscriptionForBrand,
+  hasSubscriptionUnlockedCreatorProfile,
+} from "@/lib/subscriptions";
 
 type RouteContext = {
   params: Promise<{ username: string }>;
@@ -39,27 +47,30 @@ export async function GET(_request: Request, { params }: RouteContext) {
       { status: 404, headers: { "Cache-Control": "no-store" } },
     );
   }
+  if (!isOwner && !(await isEligibleCreatorProfile(profile.id))) {
+    return NextResponse.json(
+      { error: "Creator profile image not found." },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   let canView = isOwner;
-  if (!isOwner && session?.user.role === "brand" && profile.isPublic) {
+  if (!isOwner && session?.user.role === "USER" && session.user.accountType === "ADVERTISER" && profile.isPublic) {
     const [brandProfile] = await db
       .select({ id: brandProfiles.id })
       .from(brandProfiles)
       .where(eq(brandProfiles.userId, session.user.id))
       .limit(1);
     if (brandProfile) {
-      const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
-      if (activeSubscription) {
-        const [unlock] = await db
-          .select({ id: unlockedCreatorProfiles.id })
-          .from(unlockedCreatorProfiles)
-          .where(and(
-            eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
-            eq(unlockedCreatorProfiles.creatorProfileId, profile.id),
-          ))
-          .limit(1);
-        canView = Boolean(unlock);
-      }
+      const hasFreeAccess = (await getFreeCreatorProfileIds()).has(profile.id);
+      const activeSubscription = hasFreeAccess ? undefined : await getActiveSubscriptionForBrand(brandProfile.id);
+      canView = canAdvertiserViewCreatorProfile({
+        hasFreeAccess,
+        hasActiveSubscription: Boolean(activeSubscription),
+        hasCurrentSubscriptionUnlock: activeSubscription
+          ? await hasSubscriptionUnlockedCreatorProfile(activeSubscription.id, profile.id)
+          : false,
+      });
     }
   }
   if (!canView) {

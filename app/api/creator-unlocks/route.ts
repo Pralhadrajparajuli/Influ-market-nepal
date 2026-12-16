@@ -1,26 +1,31 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
+import { getEligibleCreatorProfiles } from "@/lib/creator-access";
+import { selectFreeCreatorProfileIds } from "@/lib/creator-access-rules";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, unlockedCreatorProfiles } from "@/lib/db/schema";
+import {
+  brandProfiles,
+  brandSubscriptions,
+  subscriptionProfileUnlocks,
+  unlockedCreatorProfiles,
+} from "@/lib/db/schema";
 
 const unlockSchema = z.object({ creatorProfileId: z.string().uuid() });
 
-type UnlockAttemptRow = {
-  active: boolean;
-  creatorAvailable: boolean;
-  previouslyUnlocked: boolean;
-  newlyUnlocked: boolean;
-};
+type UnlockAttempt =
+  | { status: "inactive" }
+  | { status: "limit" }
+  | { status: "already-unlocked" }
+  | { status: "unlocked"; previouslySaved: boolean };
 
 export async function POST(request: Request) {
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) {
     return NextResponse.json({ error: "Sign in as a hiring team to unlock creator profiles." }, { status: 401 });
   }
-  if (session.user.role !== "brand") {
+  if (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER") {
     return NextResponse.json({ error: "Only hiring team accounts can unlock creator profiles." }, { status: 403 });
   }
 
@@ -44,104 +49,101 @@ export async function POST(request: Request) {
   if (!brandProfile) {
     return NextResponse.json({ error: "Complete your hiring profile before unlocking creators." }, { status: 409 });
   }
-
-  const result = await db.execute(sql<UnlockAttemptRow>`
-    WITH current_subscription AS MATERIALIZED (
-      SELECT subscriptions.id, subscriptions.brand_profile_id, subscriptions.profile_limit
-      FROM brand_subscriptions AS subscriptions
-      WHERE subscriptions.brand_profile_id = ${brandProfile.id}
-        AND subscriptions.status = 'active'
-        AND subscriptions.expires_at > now()
-      ORDER BY subscriptions.expires_at DESC
-      LIMIT 1
-    ),
-    target_creator AS MATERIALIZED (
-      SELECT id, username, display_name
-      FROM creator_profiles
-      WHERE id = ${parsed.data.creatorProfileId}
-        AND is_public = true
-    ),
-    existing_unlock AS MATERIALIZED (
-      SELECT id
-      FROM unlocked_creator_profiles
-      WHERE brand_profile_id = (SELECT brand_profile_id FROM current_subscription)
-        AND creator_profile_id = ${parsed.data.creatorProfileId}
-    ),
-    inserted_unlock AS (
-      INSERT INTO unlocked_creator_profiles (
-        brand_profile_id,
-        creator_profile_id,
-        creator_username,
-        creator_name
-      )
-      SELECT
-        current_subscription.brand_profile_id,
-        target_creator.id,
-        target_creator.username,
-        target_creator.display_name
-      FROM current_subscription
-      CROSS JOIN target_creator
-      ON CONFLICT (brand_profile_id, creator_profile_id) DO NOTHING
-      RETURNING id, creator_profile_id
-    ),
-    quota_increment AS (
-      UPDATE brand_subscriptions
-      SET unlocked_profile_count = unlocked_profile_count + 1,
-          updated_at = now()
-      WHERE id = (SELECT id FROM current_subscription)
-        AND status = 'active'
-        AND expires_at > now()
-        AND unlocked_profile_count < profile_limit
-        AND EXISTS (SELECT 1 FROM inserted_unlock)
-      RETURNING id
-    ),
-    rejected_unlock AS (
-      DELETE FROM unlocked_creator_profiles
-      WHERE id = (SELECT id FROM inserted_unlock)
-        AND NOT EXISTS (SELECT 1 FROM quota_increment)
-      RETURNING id
-    ),
-    inserted_subscription_unlock AS (
-      INSERT INTO subscription_profile_unlocks (subscription_id, creator_profile_id)
-      SELECT quota_increment.id, inserted_unlock.creator_profile_id
-      FROM quota_increment
-      CROSS JOIN inserted_unlock
-      ON CONFLICT (subscription_id, creator_profile_id) DO NOTHING
-      RETURNING id
-    )
-    SELECT
-      EXISTS (SELECT 1 FROM current_subscription) AS active,
-      EXISTS (SELECT 1 FROM target_creator) AS "creatorAvailable",
-      (
-        EXISTS (SELECT 1 FROM existing_unlock)
-        OR EXISTS (SELECT 1 FROM inserted_subscription_unlock)
-      ) AS "previouslyUnlocked",
-      EXISTS (SELECT 1 FROM quota_increment) AS "newlyUnlocked"
-  `);
-
-  const attempt = result.rows[0];
-  if (!attempt?.active) {
-    return NextResponse.json({ error: "Purchase or renew a package before unlocking creator profiles." }, { status: 402 });
-  }
-  if (!attempt.creatorAvailable) {
+  const eligibleCreators = await getEligibleCreatorProfiles();
+  const creator = eligibleCreators.find((profile) => profile.id === parsed.data.creatorProfileId);
+  if (!creator) {
     return NextResponse.json({ error: "This creator profile is not available." }, { status: 404 });
   }
+  if (selectFreeCreatorProfileIds(eligibleCreators).has(parsed.data.creatorProfileId)) {
+    return NextResponse.json(
+      { error: "This profile is already included in your free creator access and does not use a package unlock." },
+      { status: 409 },
+    );
+  }
 
-  const [unlocked] = await db
-    .select({ id: unlockedCreatorProfiles.id })
-    .from(unlockedCreatorProfiles)
-    .where(and(
-      eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
-      eq(unlockedCreatorProfiles.creatorProfileId, parsed.data.creatorProfileId),
-    ))
-    .limit(1);
+  let attempt: UnlockAttempt;
+  try {
+    attempt = await db.transaction(async (tx): Promise<UnlockAttempt> => {
+      const [subscription] = await tx
+        .select({
+          id: brandSubscriptions.id,
+          profileLimit: brandSubscriptions.profileLimit,
+          unlockedProfileCount: brandSubscriptions.unlockedProfileCount,
+          expiresAt: brandSubscriptions.expiresAt,
+        })
+        .from(brandSubscriptions)
+        .where(and(
+          eq(brandSubscriptions.brandProfileId, brandProfile.id),
+          eq(brandSubscriptions.status, "active"),
+          sql`${brandSubscriptions.expiresAt} > now()`,
+        ))
+        .orderBy(desc(brandSubscriptions.expiresAt))
+        .limit(1)
+        .for("update");
 
-  if (!attempt.newlyUnlocked && !attempt.previouslyUnlocked && !unlocked) {
+      if (!subscription || subscription.expiresAt <= new Date()) {
+        return { status: "inactive" };
+      }
+
+      const [currentUnlock] = await tx
+        .select({ id: subscriptionProfileUnlocks.id })
+        .from(subscriptionProfileUnlocks)
+        .where(and(
+          eq(subscriptionProfileUnlocks.subscriptionId, subscription.id),
+          eq(subscriptionProfileUnlocks.creatorProfileId, creator.id),
+        ))
+        .limit(1);
+      if (currentUnlock) return { status: "already-unlocked" };
+
+      if (subscription.unlockedProfileCount >= subscription.profileLimit) {
+        return { status: "limit" };
+      }
+
+      const [savedProfile] = await tx
+        .insert(unlockedCreatorProfiles)
+        .values({
+          brandProfileId: brandProfile.id,
+          creatorProfileId: creator.id,
+          creatorUsername: creator.username,
+          creatorName: creator.displayName,
+        })
+        .onConflictDoNothing()
+        .returning({ id: unlockedCreatorProfiles.id });
+
+      await tx.insert(subscriptionProfileUnlocks).values({
+        subscriptionId: subscription.id,
+        creatorProfileId: creator.id,
+      });
+
+      const [updatedSubscription] = await tx
+        .update(brandSubscriptions)
+        .set({
+          unlockedProfileCount: sql`${brandSubscriptions.unlockedProfileCount} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(brandSubscriptions.id, subscription.id))
+        .returning({ id: brandSubscriptions.id });
+      if (!updatedSubscription) {
+        throw new Error("The active subscription quota could not be updated.");
+      }
+
+      return { status: "unlocked", previouslySaved: !savedProfile };
+    });
+  } catch (error) {
+    console.error("Failed to unlock creator profile with the active package.", error);
+    return NextResponse.json({ error: "Unable to unlock this creator profile right now." }, { status: 500 });
+  }
+
+  if (attempt.status === "inactive") {
+    return NextResponse.json({ error: "Purchase or renew a package before unlocking creator profiles." }, { status: 402 });
+  }
+  if (attempt.status === "limit") {
     return NextResponse.json({ error: "Your package's unique profile limit has been reached." }, { status: 409 });
   }
 
   return NextResponse.json({
     unlocked: true,
-    previouslyUnlocked: attempt.previouslyUnlocked || Boolean(unlocked && !attempt.newlyUnlocked),
+    previouslyUnlocked: attempt.status === "already-unlocked" ||
+      (attempt.status === "unlocked" && attempt.previouslySaved),
   }, { headers: { "Cache-Control": "no-store" } });
 }

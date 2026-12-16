@@ -1,108 +1,179 @@
 import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { MapPin } from "lucide-react";
-import AuthShell from "../../components/auth-shell";
-import ConversationInbox from "../../components/conversation-inbox";
-import CreatorMarketplace from "../../components/creator-marketplace";
-import DeleteAccountButton from "../../components/delete-account-button";
-import SignOutButton from "../../components/sign-out-button";
-import SubscriptionCenter from "../../components/subscription-center";
-import { isAuthorizedAdmin } from "@/lib/admin";
+import { redirect } from "next/navigation";
+import {
+  ArrowRight,
+  CheckCircle2,
+  CreditCard,
+  MapPin,
+  MessageSquareText,
+  Search,
+} from "lucide-react";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { brandProfiles } from "@/lib/db/schema";
+import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
 
 export const metadata: Metadata = {
-  title: "Brand dashboard | Influ Market",
-  description: "Manage your Influ Market brand account.",
+  title: "Advertiser dashboard | Influ Market",
+  description: "Manage your Influ Market advertiser account.",
   robots: { index: false, follow: false },
 };
+
+const paymentStatusMessages: Record<string, string> = {
+  successful: "eSewa verified your payment and activated your package.",
+  pending: "Payment is still pending. Creator access remains locked until eSewa verifies it.",
+  failed: "eSewa did not complete the payment. No package was activated.",
+  cancelled: "The eSewa payment was cancelled. No package was activated.",
+  unverified: "We could not verify this payment yet. No package was activated; verification will retry.",
+};
+
+const dashboardLinks = [
+  {
+    href: "/brand/dashboard/creators",
+    label: "Discover creators",
+    description: "Browse profiles by category, platform, and audience size.",
+    icon: Search,
+  },
+  {
+    href: "/brand/dashboard/messages",
+    label: "Open messages",
+    description: "Continue conversations and campaign discussions.",
+    icon: MessageSquareText,
+  },
+  {
+    href: "/brand/dashboard/subscriptions",
+    label: "Plans & billing",
+    description: "Manage creator access, payments, and conversations.",
+    icon: CreditCard,
+  },
+];
 
 export default async function BrandDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ conversationId?: string; payment?: string }>;
+  searchParams: Promise<{ payment?: string }>;
 }) {
-  const { conversationId, payment } = await searchParams;
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  const [{ payment }, session] = await Promise.all([
+    searchParams,
+    getAuth().api.getSession({ headers: await headers() }),
+  ]);
   if (!session) redirect("/login/brand");
-  if (session.user.role !== "brand") redirect("/influencer/dashboard");
 
   const [profile] = await getDatabase()
     .select()
     .from(brandProfiles)
     .where(eq(brandProfiles.userId, session.user.id))
     .limit(1);
-
   if (!profile) redirect("/register/brand?complete=profile");
 
+  const activeSubscription = await getActiveSubscriptionForBrand(profile.id);
+  const paymentMessage = payment ? paymentStatusMessages[payment] : undefined;
+
   return (
-    <AuthShell backHref="/" backLabel="Marketplace home">
-      <section className="mx-auto w-full max-w-[1160px]" aria-labelledby="brand-dashboard-title">
-        <div className="relative overflow-hidden rounded-xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-6 shadow-[0_24px_70px_rgba(20,35,26,.22)] sm:p-9">
-          <div className="pointer-events-none absolute -right-20 -top-24 size-80 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
-          <div className="pointer-events-none absolute -bottom-28 right-[28%] size-56 rounded-full bg-[#9c7aa8]/15 blur-3xl" aria-hidden="true" />
-          <div className="relative">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <span className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-lime">
-                BRAND & HIRING SPACE
-              </span>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {isAuthorizedAdmin(session.user.email, session.user.emailVerified) && (
-                  <Link className="inline-flex min-h-9 items-center rounded-md border border-white/20 px-3 text-[9px] font-bold text-white" href="/admin/subscriptions">
-                    Admin subscriptions
-                  </Link>
-                )}
-                <DeleteAccountButton />
-                <SignOutButton />
-              </div>
+    <div className="space-y-5">
+      {paymentMessage && (
+        <p
+          className={`rounded-xl border px-4 py-3 text-[10px] leading-5 ${
+            payment === "successful"
+              ? "border-green-200 bg-green-50 text-green-900"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+          role="status"
+        >
+          {paymentMessage}{" "}
+          <Link className="ml-1 font-bold underline underline-offset-2" href="/brand/dashboard/subscriptions">
+            View billing
+          </Link>
+        </p>
+      )}
+
+      <section className="relative overflow-hidden rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 text-white shadow-[0_24px_70px_rgba(20,35,26,.14)] sm:p-8">
+        <div className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
+        <div className="relative">
+          <p className="inline-flex rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[8px] font-bold tracking-[1.4px] text-lime">
+            ADVERTISER OVERVIEW
+          </p>
+          <h1 className="mt-4 font-display text-[clamp(28px,4vw,40px)] font-semibold leading-tight tracking-[-1.5px]">
+            Welcome back, {profile.companyName}.
+          </h1>
+          <p className="mt-2 max-w-[600px] text-[10px] leading-5 text-white/65 sm:text-[11px]">
+            Your hiring workspace is ready. Jump straight to creator discovery, conversations, or account billing.
+          </p>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-white/10 bg-white/[0.07] p-4 backdrop-blur-sm">
+              <p className="text-[8px] font-bold tracking-wide text-lime/80">INDUSTRY</p>
+              <p className="mt-2 text-[12px] font-semibold text-white">{profile.industry}</p>
             </div>
-            <h1 id="brand-dashboard-title" className="mb-3 mt-4 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-white">
-              Welcome, {profile?.companyName ?? session.user.name}.
-            </h1>
-            <p className="max-w-[540px] text-[12px] leading-7 text-white/65">
-              Your brand account is ready. Your profile details are saved to Influ Market.
-            </p>
-
-            {profile ? (
-              <dl className="mt-7 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
-                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">USERNAME</dt>
-                  <dd className="mt-2 text-[13px] font-semibold text-white">{session.user.name}</dd>
-                </div>
-                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
-                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">CONTENT CATEGORY</dt>
-                  <dd className="mt-2 text-[13px] font-semibold text-white">{profile.industry}</dd>
-                </div>
-                <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm">
-                  <dt className="text-[9px] font-bold tracking-wide text-lime/80">LOCATION</dt>
-                  <dd className="mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-white">
-                    <MapPin size={13} aria-hidden="true" /> {profile.location}
-                  </dd>
-                </div>
-                {profile.website && (
-                  <div className="rounded-lg border border-white/10 bg-white/[0.07] p-4 shadow-sm backdrop-blur-sm sm:col-span-3">
-                    <dt className="text-[9px] font-bold tracking-wide text-lime/80">WEBSITE</dt>
-                    <dd className="mt-2">
-                      <a className="text-[12px] font-semibold text-lime underline underline-offset-4" href={profile.website} target="_blank" rel="noreferrer">
-                        {profile.website}
-                      </a>
-                    </dd>
-                  </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.07] p-4 backdrop-blur-sm">
+              <p className="text-[8px] font-bold tracking-wide text-lime/80">LOCATION</p>
+              <p className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-white">
+                <MapPin size={13} aria-hidden="true" /> {profile.location}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.07] p-4 backdrop-blur-sm">
+              <p className="text-[8px] font-bold tracking-wide text-lime/80">CREATOR ACCESS</p>
+              <p className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-white">
+                {activeSubscription ? (
+                  <>
+                    <CheckCircle2 size={13} className="text-lime" aria-hidden="true" />
+                    {activeSubscription.packageName} active
+                  </>
+                ) : (
+                  "Free public profiles"
                 )}
-              </dl>
-            ) : null}
+              </p>
+              {activeSubscription && (
+                <p className="mt-1 text-[8px] text-white/60">
+                  Until {new Date(activeSubscription.expiresAt).toLocaleDateString()}
+                </p>
+              )}
+            </div>
           </div>
-
+          {profile.website && (
+            <a
+              className="mt-4 inline-block text-[9px] font-semibold text-lime underline underline-offset-4"
+              href={profile.website}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Visit company website
+            </a>
+          )}
         </div>
-
-        <CreatorMarketplace paymentStatus={payment} />
-        <SubscriptionCenter />
-        <ConversationInbox viewerUserId={session.user.id} viewerRole="brand" initialConversationId={conversationId} />
       </section>
-    </AuthShell>
+
+      <section aria-labelledby="dashboard-shortcuts-title">
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <div>
+            <p className="text-[8px] font-bold tracking-[1.4px] text-green-800">YOUR WORKSPACE</p>
+            <h2 id="dashboard-shortcuts-title" className="mt-1 font-display text-[20px] font-semibold tracking-[-.6px] text-ink">
+              What would you like to do?
+            </h2>
+          </div>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          {dashboardLinks.map(({ href, label, description, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className="group rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[#cbd8bd] hover:shadow-md sm:p-5"
+            >
+              <span className="grid size-9 place-items-center rounded-lg bg-[#edf4df] text-green-900">
+                <Icon size={17} aria-hidden="true" />
+              </span>
+              <h3 className="mt-4 flex items-center justify-between gap-2 text-[11px] font-bold text-ink">
+                {label}
+                <ArrowRight size={14} className="text-stone-400 transition group-hover:translate-x-0.5 group-hover:text-green-900" aria-hidden="true" />
+              </h3>
+              <p className="mt-1.5 text-[9px] leading-5 text-stone-500">{description}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

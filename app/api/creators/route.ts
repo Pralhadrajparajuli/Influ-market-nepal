@@ -1,15 +1,29 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth";
+import {
+  getEligibleCreatorProfiles,
+  getFreeCreatorProfileIds,
+  isEligibleCreatorProfile,
+} from "@/lib/creator-access";
+import {
+  canAdvertiserViewCreatorProfile,
+  selectFreeCreatorProfileIds,
+} from "@/lib/creator-access-rules";
 import { getDatabase } from "@/lib/db";
 import {
   brandProfiles,
   creatorProfiles,
   socialAccounts,
-  unlockedCreatorProfiles,
 } from "@/lib/db/schema";
-import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
-import { parseSocialMetrics, summarizeCreatorMetrics } from "@/lib/social-metrics";
+import {
+  getActiveSubscriptionForBrand,
+  getSubscriptionUnlockedCreatorProfileIds,
+} from "@/lib/subscriptions";
+import {
+  parseSocialMetrics,
+  summarizeCreatorMetrics,
+} from "@/lib/social-metrics";
 
 function formatSocialPlatform(platform: string) {
   const platformNames: Record<string, string> = {
@@ -37,7 +51,7 @@ function toFullCreator(profile: {
   handle: string;
   profileUrl: string;
   metrics: Record<string, string | number | null>;
-}>) {
+}>, isUnlocked: boolean, isFreeAccess: boolean) {
   const socialProfiles = accounts.map(({ platform, handle, profileUrl, metrics }) => ({
     platform: formatSocialPlatform(platform),
     handle,
@@ -48,8 +62,9 @@ function toFullCreator(profile: {
 
   return {
     id: profile.id,
-    isUnlocked: true,
+    isUnlocked,
     hasAccess: true,
+    isFreeAccess,
     username: profile.username,
     displayName: profile.displayName,
     location: profile.location,
@@ -78,7 +93,7 @@ export async function GET(request: Request) {
 
   const db = getDatabase();
   if (username) {
-    if (session.user.role !== "brand" && session.user.role !== "influencer") {
+    if (session.user.role !== "USER" || !["ADVERTISER", "INFLUENCER"].includes(session.user.accountType)) {
       return NextResponse.json({ error: "This account cannot view creator profiles." }, { status: 403 });
     }
 
@@ -103,14 +118,19 @@ export async function GET(request: Request) {
 
     if (!profile) return NextResponse.json({ creators: [], hasPackage: false });
 
-    const isOwner = session.user.role === "influencer" && profile.userId === session.user.id;
+    const isOwner = session.user.accountType === "INFLUENCER" && profile.userId === session.user.id;
     if (!profile.isPublic && !isOwner) {
+      return NextResponse.json({ error: "Creator profile not found." }, { status: 404 });
+    }
+    if (!isOwner && !(await isEligibleCreatorProfile(profile.id))) {
       return NextResponse.json({ error: "Creator profile not found." }, { status: 404 });
     }
 
     let hasPackage = false;
     let canView = isOwner;
-    if (session.user.role === "brand") {
+    let isUnlocked = false;
+    let isFreeAccess = false;
+    if (session.user.accountType === "ADVERTISER") {
       const [brandProfile] = await db
         .select({ id: brandProfiles.id })
         .from(brandProfiles)
@@ -122,17 +142,17 @@ export async function GET(request: Request) {
 
       const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
       hasPackage = Boolean(activeSubscription);
+      isFreeAccess = (await getFreeCreatorProfileIds()).has(profile.id);
+      canView = isFreeAccess;
       if (activeSubscription) {
-        const [unlock] = await db
-          .select({ id: unlockedCreatorProfiles.id })
-          .from(unlockedCreatorProfiles)
-          .where(and(
-            eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
-            eq(unlockedCreatorProfiles.creatorProfileId, profile.id),
-          ))
-          .limit(1);
-        canView = Boolean(unlock);
+        isUnlocked = await getSubscriptionUnlockedCreatorProfileIds(activeSubscription.id)
+          .then((creatorProfileIds) => creatorProfileIds.has(profile.id));
       }
+      canView = canAdvertiserViewCreatorProfile({
+        hasFreeAccess: isFreeAccess,
+        hasActiveSubscription: Boolean(activeSubscription),
+        hasCurrentSubscriptionUnlock: isUnlocked,
+      });
     }
 
     if (!canView) {
@@ -156,12 +176,12 @@ export async function GET(request: Request) {
       ));
 
     return NextResponse.json({
-      creators: [toFullCreator(profile, accounts)],
+      creators: [toFullCreator(profile, accounts, isUnlocked, isFreeAccess)],
       hasPackage,
     }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  if (session.user.role !== "brand") {
+  if (session.user.role !== "USER" || session.user.accountType !== "ADVERTISER") {
     return NextResponse.json({ error: "Only hiring team accounts can browse creator profiles." }, { status: 403 });
   }
 
@@ -175,55 +195,23 @@ export async function GET(request: Request) {
   }
 
   const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
-  const [profiles, unlocks] = await Promise.all([
-    db
-      .select({
-        id: creatorProfiles.id,
-        username: creatorProfiles.username,
-        displayName: creatorProfiles.displayName,
-        location: creatorProfiles.location,
-        contentCategory: creatorProfiles.contentCategory,
-        bio: creatorProfiles.bio,
-        contactEmail: creatorProfiles.contactEmail,
-        showContactEmail: creatorProfiles.showContactEmail,
-        profileImageData: creatorProfiles.profileImageData,
-        videoLinks: creatorProfiles.videoLinks,
-      })
-      .from(creatorProfiles)
-      .where(eq(creatorProfiles.isPublic, true))
-      .orderBy(desc(creatorProfiles.createdAt)),
-    db
-      .select({ creatorProfileId: unlockedCreatorProfiles.creatorProfileId })
-      .from(unlockedCreatorProfiles)
-      .where(eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id)),
+  const [profiles, activeUnlockIds] = await Promise.all([
+    getEligibleCreatorProfiles(),
+    activeSubscription
+      ? getSubscriptionUnlockedCreatorProfileIds(activeSubscription.id)
+      : Promise.resolve(new Set<string>()),
   ]);
-  const unlockedIds = new Set(unlocks.map((unlock) => unlock.creatorProfileId));
-  const accounts = profiles.length
-    ? await db
-        .select({
-          creatorProfileId: socialAccounts.creatorProfileId,
-          platform: socialAccounts.platform,
-          handle: socialAccounts.handle,
-          profileUrl: socialAccounts.profileUrl,
-          metrics: socialAccounts.metrics,
-        })
-        .from(socialAccounts)
-        .where(and(
-          inArray(socialAccounts.creatorProfileId, profiles.map((profile) => profile.id)),
-          eq(socialAccounts.isVisible, true),
-        ))
-    : [];
+  const freeCreatorIds = selectFreeCreatorProfileIds(profiles, new Date());
 
   const creators = profiles.map((profile) => {
-    const socialProfiles = accounts.filter((account) => account.creatorProfileId === profile.id);
-    const summary = summarizeCreatorMetrics(socialProfiles.map((account) => ({
-      platform: formatSocialPlatform(account.platform),
-      handle: "",
-      profileUrl: "",
-      metrics: parseSocialMetrics(account.metrics),
-    })));
-    const isUnlocked = unlockedIds.has(profile.id);
-    const hasAccess = Boolean(activeSubscription && isUnlocked);
+    const socialProfiles = profile.accounts;
+    const isUnlocked = activeUnlockIds.has(profile.id);
+    const isFreeAccess = freeCreatorIds.has(profile.id);
+    const hasAccess = canAdvertiserViewCreatorProfile({
+      hasFreeAccess: isFreeAccess,
+      hasActiveSubscription: Boolean(activeSubscription),
+      hasCurrentSubscriptionUnlock: isUnlocked,
+    });
     if (hasAccess) {
       return toFullCreator(
         profile,
@@ -233,6 +221,8 @@ export async function GET(request: Request) {
           profileUrl,
           metrics,
         })),
+        isUnlocked,
+        isFreeAccess,
       );
     }
 
@@ -240,8 +230,7 @@ export async function GET(request: Request) {
       id: profile.id,
       isUnlocked,
       hasAccess: false,
-      contentCategory: profile.contentCategory,
-      totalFollowers: summary.totalFollowers,
+      isFreeAccess: false,
     };
   });
 

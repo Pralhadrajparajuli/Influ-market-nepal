@@ -9,8 +9,11 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:billing": "node --experimental-strip-types --test tests/esewa.test.ts",
+    "test:rbac": "node --experimental-strip-types --test tests/rbac.test.ts",
+    "test:creator-access": "node --experimental-strip-types --test tests/creator-access.test.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed-admin": "node scripts/seed-admin.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

@@ -137,7 +137,7 @@ export default function ConversationInbox({
               : "Start a partnership conversation and messages will appear here."}
           </p>
           {viewerRole === "brand" && (
-            <Link className="mt-3 inline-block text-[9px] font-bold text-green-900 underline underline-offset-4" href="#creator-marketplace-title">
+            <Link className="mt-3 inline-block text-[9px] font-bold text-green-900 underline underline-offset-4" href="/brand/dashboard/creators">
               Browse creator profiles
             </Link>
           )}

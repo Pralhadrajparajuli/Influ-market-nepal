@@ -8,7 +8,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
 import { formControlClassName } from "./tailwind-classes";
-import type { AccountRole } from "./account-types";
+import { toAccountType, type AccountRole } from "./account-types";
 import {
   CREATOR_PROFILE_STORAGE_KEY,
   isCreatorProfile,
@@ -24,7 +24,7 @@ const signInSchema = z.object({
 type SignInValues = z.infer<typeof signInSchema>;
 
 type SignInFormProps = {
-  role: AccountRole;
+  role: AccountRole | "admin";
 };
 
 function hasPendingCreatorPhotoDraft() {
@@ -54,7 +54,12 @@ export default function SignInForm({ role }: SignInFormProps) {
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<SignInValues>({ resolver: zodResolver(signInSchema) });
-  const roleName = role === "influencer" ? "influencer" : "brand or hiring team";
+  const isAdminLogin = role === "admin";
+  const roleName = isAdminLogin
+    ? "administrator"
+    : role === "influencer"
+      ? "influencer"
+      : "brand or hiring team";
   const inputClassName = formControlClassName;
 
   async function onSubmit(values: SignInValues) {
@@ -70,7 +75,23 @@ export default function SignInForm({ role }: SignInFormProps) {
         return;
       }
 
-      if (!data?.user || data.user.role !== role) {
+      if (isAdminLogin) {
+        if (data?.user.role === "ADMIN" && data.user.status === "active") {
+          window.location.assign("/admin");
+          return;
+        }
+
+        await authClient.signOut();
+        setNotice("This account does not have active administrator access.");
+        return;
+      }
+
+      if (data?.user.role === "ADMIN") {
+        window.location.assign("/admin");
+        return;
+      }
+
+      if (!data?.user || data.user.role !== "USER" || data.user.accountType !== toAccountType(role)) {
         await authClient.signOut();
         setNotice(`This account is not registered as a ${roleName}. Choose the correct account type and try again.`);
         return;
@@ -84,6 +105,11 @@ export default function SignInForm({ role }: SignInFormProps) {
   }
 
   async function signInWithGoogle() {
+    if (isAdminLogin) {
+      setNotice("Administrator sign-in uses email and password.");
+      return;
+    }
+
     setNotice("");
     setIsOAuthSubmitting(true);
     try {
@@ -99,7 +125,7 @@ export default function SignInForm({ role }: SignInFormProps) {
           ? "/influencer/dashboard"
           : "/register/brand?complete=profile",
         errorCallbackURL: `/login/${role}`,
-        additionalData: { role },
+        additionalData: { accountType: toAccountType(role) },
       });
 
       if (error) {
@@ -117,30 +143,42 @@ export default function SignInForm({ role }: SignInFormProps) {
     <AuthShell backHref="/login" backLabel="Choose another account type">
       <section className="mx-auto w-full max-w-[780px]" aria-labelledby="login-title">
         <header className="mx-auto mb-6 max-w-[675px] text-center">
-          <span className="inline-flex rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">WELCOME BACK</span>
+          <span className="inline-flex rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
+            {isAdminLogin ? "ADMINISTRATOR ACCESS" : "WELCOME BACK"}
+          </span>
           <h1 id="login-title" className="mb-3 mt-3 font-display text-[clamp(34px,5vw,48px)] font-semibold leading-tight tracking-[-2px] text-ink">
-            Log in to Influ Market.
+            {isAdminLogin ? "Administrator sign in." : "Log in to Influ Market."}
           </h1>
-          <p className="mx-auto max-w-[470px] text-[12px] leading-7 text-stone-500">Sign in to your {roleName} account to continue.</p>
+          <p className="mx-auto max-w-[470px] text-[12px] leading-7 text-stone-500">
+            Sign in to your {roleName} account to continue.
+          </p>
         </header>
         <form className="mx-auto w-full max-w-[510px] rounded-2xl border border-[#dce5d2] bg-white p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit)}>
           <span className="mb-5 inline-flex rounded-full bg-[#e8f0db] px-3 py-2 text-[9px] font-bold tracking-wide text-green-900">
-            {role === "influencer" ? "CREATOR ACCOUNT" : "BRAND & HIRING ACCOUNT"}
+            {isAdminLogin
+              ? "ADMIN ACCOUNT"
+              : role === "influencer"
+                ? "CREATOR ACCOUNT"
+                : "BRAND & HIRING ACCOUNT"}
           </span>
-          <button
-            className="mb-5 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg border border-stone-300 bg-white px-4 text-[11px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f8faf5] disabled:cursor-not-allowed disabled:opacity-60"
-            type="button"
-            disabled={isOAuthSubmitting}
-            onClick={() => void signInWithGoogle()}
-          >
-            <span className="grid size-5 place-items-center rounded-full border border-stone-200 text-[11px] font-bold text-blue-700" aria-hidden="true">G</span>
-            {isOAuthSubmitting ? "Connecting to Google..." : "Continue with Google"}
-          </button>
-          <div className="mb-5 flex items-center gap-3" aria-hidden="true">
-            <span className="h-px flex-1 bg-stone-200" />
-            <span className="text-[8px] font-bold tracking-[1px] text-stone-400">OR USE EMAIL</span>
-            <span className="h-px flex-1 bg-stone-200" />
-          </div>
+          {!isAdminLogin && (
+            <>
+              <button
+                className="mb-5 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg border border-stone-300 bg-white px-4 text-[11px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f8faf5] disabled:cursor-not-allowed disabled:opacity-60"
+                type="button"
+                disabled={isOAuthSubmitting}
+                onClick={() => void signInWithGoogle()}
+              >
+                <span className="grid size-5 place-items-center rounded-full border border-stone-200 text-[11px] font-bold text-blue-700" aria-hidden="true">G</span>
+                {isOAuthSubmitting ? "Connecting to Google..." : "Continue with Google"}
+              </button>
+              <div className="mb-5 flex items-center gap-3" aria-hidden="true">
+                <span className="h-px flex-1 bg-stone-200" />
+                <span className="text-[8px] font-bold tracking-[1px] text-stone-400">OR USE EMAIL</span>
+                <span className="h-px flex-1 bg-stone-200" />
+              </div>
+            </>
+          )}
           <fieldset className="grid gap-4 border-0 p-0">
             <legend className="sr-only">Sign-in details</legend>
             <div className="flex flex-col gap-2">
@@ -158,9 +196,11 @@ export default function SignInForm({ role }: SignInFormProps) {
             <button className="inline-flex min-h-[45px] items-center justify-center gap-2 rounded-md bg-[#14231a] px-5 text-xs font-bold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Signing in..." : "Log in"} <ArrowRight size={15} aria-hidden="true" />
             </button>
-            <Link className="text-[10px] font-semibold text-green-900 underline underline-offset-4" href={`/register/${role}`}>
-              New to Influ Market? Create an account
-            </Link>
+            {!isAdminLogin && (
+              <Link className="text-[10px] font-semibold text-green-900 underline underline-offset-4" href={`/register/${role}`}>
+                New to Influ Market? Create an account
+              </Link>
+            )}
           </div>
           {notice && <p className="mt-4 rounded-lg border border-lime-strong bg-lime/15 px-3 py-2.5 text-[10px] leading-5 text-green-900" role="status">{notice}</p>}
         </form>

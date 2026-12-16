@@ -64,7 +64,7 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Sign in before fetching YouTube metrics." }, { status: 401 });
   }
-  if (session.user.role !== "influencer") {
+  if (session.user.role !== "USER" || session.user.accountType !== "INFLUENCER") {
     return NextResponse.json({ error: "Only creator accounts can fetch YouTube metrics." }, { status: 403 });
   }
 

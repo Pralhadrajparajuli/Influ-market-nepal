@@ -1,16 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Bell, CheckCircle2, Clock3, LockKeyhole } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  CreditCard,
+  History,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { z } from "zod";
+import SubscriptionPackages from "./subscription-packages";
 
 const subscriptionResponseSchema = z.object({
+  activeSubscription: z.object({
+    id: z.string(),
+    packageId: z.string(),
+    packageName: z.string(),
+    amount: z.number(),
+    startsAt: z.string(),
+    expiresAt: z.string(),
+    profileLimit: z.number(),
+    unlockedProfileCount: z.number(),
+    durationDays: z.number().nullable(),
+    status: z.string(),
+  }).nullable(),
   subscriptions: z.array(z.object({
     id: z.string(),
     packageName: z.string(),
     amount: z.number(),
-    transactionUuid: z.string(),
     startsAt: z.string(),
     expiresAt: z.string(),
     profileLimit: z.number(),
@@ -28,30 +46,9 @@ const subscriptionResponseSchema = z.object({
     esewaReferenceId: z.string().nullable(),
     createdAt: z.string(),
   })),
-  unlockedProfiles: z.array(z.object({
-    creatorProfileId: z.string(),
-    username: z.string().nullable(),
-    displayName: z.string(),
-    contentCategory: z.string().nullable(),
-    unlockedAt: z.string(),
-    hasAccess: z.boolean(),
-  })),
-});
-
-const notificationsResponseSchema = z.object({
-  unreadCount: z.number(),
-  notifications: z.array(z.object({
-    id: z.string(),
-    type: z.string(),
-    title: z.string(),
-    message: z.string(),
-    readAt: z.string().nullable(),
-    createdAt: z.string(),
-  })),
 });
 
 type SubscriptionResponse = z.infer<typeof subscriptionResponseSchema>;
-type NotificationsResponse = z.infer<typeof notificationsResponseSchema>;
 
 function formatDate(value: string) {
   return new Date(value).toLocaleString();
@@ -63,224 +60,266 @@ function errorFromResponse(value: unknown, fallback: string) {
     : fallback;
 }
 
+function paymentStatus(status: string) {
+  if (status === "successful") {
+    return { label: "Completed", className: "bg-green-100 text-green-900" };
+  }
+  if (status === "pending" || status === "unverified") {
+    return { label: "Pending", className: "bg-amber-100 text-amber-900" };
+  }
+  return { label: "Failed", className: "bg-red-50 text-red-800" };
+}
+
+function subscriptionStatus(status: string) {
+  if (status === "active") {
+    return { label: "Active", className: "bg-green-100 text-green-900" };
+  }
+  if (status === "cancelled") {
+    return { label: "Cancelled", className: "bg-amber-100 text-amber-900" };
+  }
+  return { label: "Expired", className: "bg-stone-100 text-stone-600" };
+}
+
+function EmptyState({ children }: { children: string }) {
+  return (
+    <p className="rounded-xl border border-dashed border-stone-200 bg-stone-50 px-4 py-8 text-center text-[10px] text-stone-500">
+      {children}
+    </p>
+  );
+}
+
 export default function SubscriptionCenter() {
   const [subscriptionData, setSubscriptionData] = useState<SubscriptionResponse | null>(null);
-  const [notifications, setNotifications] = useState<NotificationsResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [showPackages, setShowPackages] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([
-      fetch("/api/billing/subscription", { signal: controller.signal, cache: "no-store" }),
-      fetch("/api/notifications", { signal: controller.signal, cache: "no-store" }),
-    ])
-      .then(async ([subscriptionResponse, notificationResponse]) => {
-        const [subscriptionResult, notificationResult]: [unknown, unknown] = await Promise.all([
-          subscriptionResponse.json(),
-          notificationResponse.json(),
-        ]);
-        if (!subscriptionResponse.ok) {
-          throw new Error(errorFromResponse(subscriptionResult, "Billing history could not be loaded."));
+    void fetch("/api/billing/subscription", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          throw new Error(errorFromResponse(result, "Billing history could not be loaded."));
         }
-        if (!notificationResponse.ok) {
-          throw new Error(errorFromResponse(notificationResult, "Notifications could not be loaded."));
-        }
-
-        const parsedSubscriptions = subscriptionResponseSchema.safeParse(subscriptionResult);
-        const parsedNotifications = notificationsResponseSchema.safeParse(notificationResult);
-        if (!parsedSubscriptions.success || !parsedNotifications.success) {
-          throw new Error("The subscription center response was invalid.");
-        }
-        setSubscriptionData(parsedSubscriptions.data);
-        setNotifications(parsedNotifications.data);
+        const parsed = subscriptionResponseSchema.safeParse(result);
+        if (!parsed.success) throw new Error("The billing history response was invalid.");
+        setSubscriptionData(parsed.data);
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        console.error("Could not load billing history and notifications.", cause);
-        setError(cause instanceof Error ? cause.message : "The subscription center could not be loaded.");
+        console.error("Could not load billing history.", cause);
+        setError(cause instanceof Error ? cause.message : "The billing history could not be loaded.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => controller.abort();
   }, []);
 
-  async function markAsRead(notificationId: string) {
-    try {
-      const response = await fetch("/api/notifications", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notificationId }),
-      });
-      const result: unknown = await response.json();
-      if (!response.ok) throw new Error(errorFromResponse(result, "Notification could not be updated."));
-
-      setNotifications((current) => current
-        ? {
-            unreadCount: Math.max(0, current.unreadCount - 1),
-            notifications: current.notifications.map((notification) =>
-              notification.id === notificationId
-                ? { ...notification, readAt: new Date().toISOString() }
-                : notification,
-            ),
-          }
-        : current);
-    } catch (cause) {
-      console.error("Could not mark subscription notification as read.", cause);
-      setError(cause instanceof Error ? cause.message : "Notification could not be updated.");
-    }
-  }
+  const activeSubscription = subscriptionData?.activeSubscription ?? null;
+  const remainingPaidProfiles = activeSubscription
+    ? Math.max(0, activeSubscription.profileLimit - activeSubscription.unlockedProfileCount)
+    : 0;
 
   return (
-    <section className="mt-7 grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,.7fr)]" aria-label="Subscription activity and history">
-      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[9px] font-bold tracking-[1.4px] text-green-800">ACCOUNT HISTORY</p>
-            <h2 className="mt-1 font-display text-[22px] font-semibold tracking-[-.7px] text-ink">Billing &amp; unlocked creators</h2>
-          </div>
-          <Clock3 size={18} className="text-stone-400" aria-hidden="true" />
-        </div>
+    <div className="mt-6 space-y-5" aria-label="Billing and subscription history">
+      {isLoading ? (
+        <p className="rounded-2xl border border-stone-200 bg-white px-5 py-10 text-center text-[10px] text-stone-500" role="status">
+          Loading billing information…
+        </p>
+      ) : subscriptionData ? (
+        <>
+          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="current-subscription-title">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="inline-flex items-center gap-2 rounded-full bg-[#edf4df] px-3 py-1.5 text-[8px] font-bold tracking-[1.2px] text-green-900">
+                  <Sparkles size={12} aria-hidden="true" /> CURRENT ACCESS
+                </p>
+                <h2 id="current-subscription-title" className="mt-3 font-display text-[22px] font-semibold tracking-[-.7px] text-ink">
+                  Current Subscription
+                </h2>
+                <p className="mt-1 text-[10px] text-stone-500">
+                  Your paid discovery access expires automatically; your daily free profiles remain available.
+                </p>
+              </div>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[9px] font-bold ${
+                activeSubscription ? "bg-green-100 text-green-900" : "bg-stone-100 text-stone-700"
+              }`}>
+                <CheckCircle2 size={13} aria-hidden="true" />
+                {activeSubscription ? "Active" : "Free plan"}
+              </span>
+            </div>
 
-        {subscriptionData ? (
-          <>
-            <h3 className="mt-5 text-[10px] font-bold text-stone-700">Payments</h3>
-            {subscriptionData.payments.length ? (
-              <ul className="mt-2 divide-y divide-stone-100">
-                {subscriptionData.payments.map((payment) => (
-                  <li className="py-3" key={payment.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-ink">
-                        {payment.packageName} · {payment.currency} {payment.amount}
-                      </span>
-                      <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${
-                        payment.status === "successful"
-                          ? "bg-green-100 text-green-900"
-                          : payment.status === "pending"
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-stone-100 text-stone-600"
-                      }`}>
-                        {payment.status === "successful" ? "Verified" : payment.status}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[9px] text-stone-500">{formatDate(payment.createdAt)}</p>
-                    <p className="mt-1 break-all font-mono text-[8px] text-stone-500">Transaction: {payment.transactionUuid}</p>
-                    {payment.esewaReferenceId && (
-                      <p className="mt-1 break-all font-mono text-[8px] text-stone-500">eSewa reference: {payment.esewaReferenceId}</p>
-                    )}
-                    {payment.gatewayStatus && payment.gatewayStatus !== "COMPLETE" && (
-                      <p className="mt-1 text-[8px] text-stone-500">Gateway status: {payment.gatewayStatus}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 rounded-lg bg-stone-50 px-3 py-3 text-[9px] text-stone-500">No payments yet.</p>
-            )}
+            <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
+                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">CURRENT PLAN</p>
+                <p className="mt-2 font-display text-[20px] font-semibold text-ink">
+                  {activeSubscription?.packageName ?? "Free"}
+                </p>
+                <p className="mt-1 text-[9px] text-stone-500">
+                  {activeSubscription ? `NPR ${activeSubscription.amount} package` : "No paid subscription"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
+                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">FREE PROFILES</p>
+                <p className="mt-2 flex items-center gap-2 font-display text-[20px] font-semibold text-ink">
+                  <Users size={17} className="text-green-800" aria-hidden="true" /> 2 daily
+                </p>
+                <p className="mt-1 text-[9px] text-stone-500">Rotating public creator profiles</p>
+              </div>
+              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
+                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">PAID PROFILES REMAINING</p>
+                <p className="mt-2 font-display text-[20px] font-semibold text-ink">
+                  {activeSubscription ? `${remainingPaidProfiles} of ${activeSubscription.profileLimit}` : "0"}
+                </p>
+                <p className="mt-1 text-[9px] text-stone-500">
+                  {activeSubscription ? "Additional profile unlocks" : "Choose a package for more"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
+                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">
+                  {activeSubscription ? "DURATION & EXPIRY" : "PACKAGE DURATION"}
+                </p>
+                <p className="mt-2 flex items-center gap-2 text-[12px] font-semibold text-ink">
+                  <CalendarDays size={15} className="text-green-800" aria-hidden="true" />
+                  {activeSubscription?.durationDays
+                    ? `${activeSubscription.durationDays} days`
+                    : "No paid package"}
+                </p>
+                <p className="mt-1 text-[9px] leading-4 text-stone-500">
+                  {activeSubscription ? `Expires ${formatDate(activeSubscription.expiresAt)}` : "No paid expiry date"}
+                </p>
+              </div>
+            </div>
 
-            <h3 className="mt-5 text-[10px] font-bold text-stone-700">Subscription history</h3>
-            {subscriptionData.subscriptions.length ? (
-              <ul className="mt-2 divide-y divide-stone-100">
-                {subscriptionData.subscriptions.map((subscription) => (
-                  <li className="py-3" key={subscription.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-ink">
-                        {subscription.packageName} · NPR {subscription.amount}
-                      </span>
-                      <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${
-                        subscription.status === "active"
-                          ? "bg-green-100 text-green-900"
-                          : "bg-stone-100 text-stone-600"
-                      }`}>
-                        {subscription.status}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[8px] text-stone-500">
-                      {formatDate(subscription.startsAt)} – {formatDate(subscription.expiresAt)} · {subscription.unlockedProfileCount}/{subscription.profileLimit} new profiles
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 rounded-lg bg-stone-50 px-3 py-3 text-[9px] text-stone-500">Activated packages will appear here.</p>
-            )}
+            <div className="mt-5 flex flex-col justify-between gap-3 rounded-xl border border-[#dce7d2] bg-[#f6f9f2] p-4 sm:flex-row sm:items-center">
+              <p className="max-w-[620px] text-[9px] leading-5 text-stone-600">
+                {activeSubscription
+                  ? `${activeSubscription.unlockedProfileCount} of ${activeSubscription.profileLimit} additional profiles used. Package access ends at expiry; existing conversations are not affected.`
+                  : "Free access includes 2 rotating influencer profiles. Choose a package to unlock additional creators."}
+              </p>
+              <button
+                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[9px] font-bold text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+                type="button"
+                aria-expanded={showPackages}
+                aria-controls={showPackages ? "package-access" : undefined}
+                onClick={() => setShowPackages((shown) => !shown)}
+              >
+                <CreditCard size={14} aria-hidden="true" />
+                {activeSubscription ? "Renew Subscription" : "Choose Package"}
+              </button>
+            </div>
+            {showPackages && <SubscriptionPackages />}
+          </section>
 
-            <h3 className="mt-5 text-[10px] font-bold text-stone-700">Saved creator profiles</h3>
-            {subscriptionData.unlockedProfiles.length ? (
-              <ul className="mt-2 divide-y divide-stone-100">
-                {subscriptionData.unlockedProfiles.map((profile) => (
-                  <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={profile.creatorProfileId}>
-                    <div>
-                      <p className="text-[10px] font-semibold text-ink">{profile.displayName}</p>
-                      <p className="mt-0.5 text-[8px] text-stone-500">
-                        {profile.contentCategory ?? "Saved profile"} · unlocked {formatDate(profile.unlockedAt)}
-                      </p>
-                    </div>
-                    {profile.hasAccess && profile.username ? (
-                      <Link
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-[#14251b] px-3 text-[8px] font-bold text-white"
-                        href={`/influencers/${encodeURIComponent(profile.username)}`}
-                      >
-                        View details <CheckCircle2 size={12} aria-hidden="true" />
-                      </Link>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-[8px] font-semibold text-stone-500">
-                        <LockKeyhole size={12} aria-hidden="true" /> Saved · renew to restore
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 rounded-lg bg-stone-50 px-3 py-3 text-[9px] text-stone-500">Unlocked profiles will remain saved here after access expires.</p>
-            )}
-          </>
-        ) : !error ? (
-          <p className="mt-5 text-[9px] text-stone-500" role="status">Loading billing history…</p>
-        ) : null}
-      </div>
+          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="payment-history-title">
+            <div className="flex items-center gap-3">
+              <span className="grid size-9 place-items-center rounded-xl bg-[#edf4df] text-green-900">
+                <CreditCard size={17} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[8px] font-bold tracking-[1.2px] text-green-800">TRANSACTIONS</p>
+                <h2 id="payment-history-title" className="font-display text-[20px] font-semibold text-ink">Payment History</h2>
+              </div>
+            </div>
+            <div className="mt-5">
+              {subscriptionData.payments.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-stone-100 text-[8px] font-bold tracking-[.8px] text-stone-400">
+                        <th className="px-3 py-3">PACKAGE</th>
+                        <th className="px-3 py-3">AMOUNT PAID</th>
+                        <th className="px-3 py-3">TRANSACTION ID</th>
+                        <th className="px-3 py-3">PAYMENT DATE</th>
+                        <th className="px-3 py-3">STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subscriptionData.payments.map((payment) => {
+                        const status = paymentStatus(payment.status);
+                        return (
+                          <tr className="border-b border-stone-50 last:border-0" key={payment.id}>
+                            <td className="px-3 py-4 text-[10px] font-semibold text-ink">{payment.packageName}</td>
+                            <td className="px-3 py-4 text-[10px] text-stone-700">NPR {payment.amount.toLocaleString("en-NP")}</td>
+                            <td className="max-w-[220px] break-all px-3 py-4 font-mono text-[8px] text-stone-500">{payment.transactionUuid}</td>
+                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(payment.createdAt)}</td>
+                            <td className="px-3 py-4">
+                              <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${status.className}`}>
+                                {status.label}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState>Payment transactions will appear here after you begin checkout.</EmptyState>
+              )}
+            </div>
+          </section>
 
-      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[9px] font-bold tracking-[1.4px] text-green-800">IN-APP &amp; EMAIL UPDATES</p>
-            <h2 className="mt-1 font-display text-[22px] font-semibold tracking-[-.7px] text-ink">Notifications</h2>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f2f6ec] px-2.5 py-1 text-[8px] font-bold text-green-900">
-            <Bell size={11} aria-hidden="true" /> {notifications?.unreadCount ?? 0} unread
-          </span>
-        </div>
-        {notifications ? (
-          notifications.notifications.length ? (
-            <ul className="mt-4 space-y-2">
-              {notifications.notifications.map((notification) => (
-                <li className={`rounded-lg border p-3 ${notification.readAt ? "border-stone-100 bg-stone-50" : "border-green-100 bg-green-50/60"}`} key={notification.id}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-[9px] font-bold text-ink">{notification.title}</h3>
-                      <p className="mt-1 text-[9px] leading-4 text-stone-600">{notification.message}</p>
-                      <p className="mt-1 text-[8px] text-stone-400">{formatDate(notification.createdAt)}</p>
-                    </div>
-                    {!notification.readAt && (
-                      <button
-                        className="shrink-0 text-[8px] font-bold text-green-900 underline underline-offset-2"
-                        type="button"
-                        onClick={() => void markAsRead(notification.id)}
-                      >
-                        Mark read
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 rounded-lg bg-stone-50 px-3 py-4 text-[9px] text-stone-500">Payment and expiry updates will appear here.</p>
-          )
-        ) : !error ? (
-          <p className="mt-4 text-[9px] text-stone-500" role="status">Loading notifications…</p>
-        ) : null}
-      </div>
-
-      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[9px] text-red-800 lg:col-span-2" role="alert">{error}</p>}
-    </section>
+          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="subscription-history-title">
+            <div className="flex items-center gap-3">
+              <span className="grid size-9 place-items-center rounded-xl bg-[#edf4df] text-green-900">
+                <History size={17} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[8px] font-bold tracking-[1.2px] text-green-800">PLAN RECORDS</p>
+                <h2 id="subscription-history-title" className="font-display text-[20px] font-semibold text-ink">Subscription History</h2>
+              </div>
+            </div>
+            <div className="mt-5">
+              {subscriptionData.subscriptions.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-stone-100 text-[8px] font-bold tracking-[.8px] text-stone-400">
+                        <th className="px-3 py-3">PACKAGE</th>
+                        <th className="px-3 py-3">START DATE</th>
+                        <th className="px-3 py-3">EXPIRY DATE</th>
+                        <th className="px-3 py-3">PROFILE ALLOWANCE</th>
+                        <th className="px-3 py-3">STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subscriptionData.subscriptions.map((subscription) => {
+                        const status = subscriptionStatus(subscription.status);
+                        return (
+                          <tr className="border-b border-stone-50 last:border-0" key={subscription.id}>
+                            <td className="px-3 py-4">
+                              <p className="text-[10px] font-semibold text-ink">{subscription.packageName}</p>
+                              <p className="mt-1 text-[8px] text-stone-500">NPR {subscription.amount.toLocaleString("en-NP")}</p>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(subscription.startsAt)}</td>
+                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(subscription.expiresAt)}</td>
+                            <td className="px-3 py-4 text-[9px] text-stone-600">
+                              <span className="font-semibold text-ink">{subscription.profileLimit} additional</span>
+                              <span className="block mt-1">{subscription.unlockedProfileCount} used</span>
+                            </td>
+                            <td className="px-3 py-4">
+                              <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${status.className}`}>
+                                {status.label}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState>Purchased subscriptions will remain available here for reference.</EmptyState>
+              )}
+            </div>
+          </section>
+        </>
+      ) : null}
+      {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[10px] text-red-800" role="alert">{error}</p>}
+    </div>
   );
 }

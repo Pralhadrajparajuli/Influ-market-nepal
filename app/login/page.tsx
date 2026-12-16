@@ -71,6 +71,12 @@ export default function LoginPage() {
       <p className="mt-6 text-center text-[10px] text-stone-500">
         Not sure yet? You can change your profile details later.
       </p>
+      <p className="mt-3 text-center text-[10px] text-stone-500">
+        Administrator?{" "}
+        <Link className="font-semibold text-green-900 underline underline-offset-4" href="/login/admin">
+          Admin sign in
+        </Link>
+      </p>
     </AuthShell>
   );
 }
