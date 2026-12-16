@@ -38,7 +38,7 @@ const socialMetricsSchema = z.object({
 
 const socialAccountSchema = z.object({
   platform: z.enum(creatorPlatforms),
-  handle: z.string().trim().min(1, "Enter your social media name or username.").max(80, "Keep names under 80 characters."),
+  handle: z.string().trim().max(80, "Keep names under 80 characters."),
   profileUrl: z.string().url("Enter a valid profile URL.").or(z.literal("")),
   isConnected: z.boolean().optional(),
   isVisible: z.boolean().optional(),
@@ -480,12 +480,20 @@ export default function InfluencerProfileBuilder() {
     setValue("profilePicture", "", { shouldValidate: true, shouldDirty: true });
     setShouldRemoveProfilePicture(true);
     if (profilePictureInputRef.current) profilePictureInputRef.current.value = "";
-    setNotice("Your profile photo will be removed when you save your changes.");
+    setNotice("Upload a replacement profile picture before saving your changes.");
   }
 
-  async function onSubmit(values: CreatorProfile) {
+  async function onSubmit(values: CreatorProfile, connectYoutubeAfterSave = false) {
     if (isEditMode && !isAccountProfile) {
       setNotice("Sign in to save changes to your creator account.");
+      return;
+    }
+    if (!values.profilePicture || shouldRemoveProfilePicture) {
+      setError("profilePicture", {
+        type: "required",
+        message: "Upload your profile picture before saving your profile.",
+      });
+      setNotice("Upload your profile picture before saving your profile.");
       return;
     }
     if (isCreateAccountProfile && !hasAcceptedTerms) {
@@ -509,13 +517,26 @@ export default function InfluencerProfileBuilder() {
       return;
     }
 
+    const shouldConnectYoutube =
+      connectYoutubeAfterSave ||
+      (isCreateAccountProfile && values.socialAccounts.some((account) => account.platform === "YouTube"));
+    if (
+      shouldConnectYoutube &&
+      (!isCreateAccountProfile || !values.socialAccounts.some((account) => account.platform === "YouTube"))
+    ) {
+      setNotice("Select YouTube before starting channel verification.");
+      return;
+    }
+
     if (!isEditMode && values.socialAccounts.length === 0) {
       setNotice("Add at least one social account before creating your profile.");
       return;
     }
 
     const invalidSocialIndex = values.socialAccounts.findIndex(
-      (account) => !account.handle.trim() || !z.string().url().safeParse(account.profileUrl).success,
+      (account) =>
+        !(shouldConnectYoutube && account.platform === "YouTube") &&
+        (!account.handle.trim() || !z.string().url().safeParse(account.profileUrl).success),
     );
     if (invalidSocialIndex >= 0) {
       if (!values.socialAccounts[invalidSocialIndex].handle.trim()) {
@@ -549,18 +570,21 @@ export default function InfluencerProfileBuilder() {
             ? { profilePictureDataUrl: values.profilePicture }
             : {}),
           videoLinks: values.videoLinks ?? [],
-          socialProfiles: values.socialAccounts.map((account) => ({
-            platform: account.platform,
-            handle: account.handle,
-            url: account.profileUrl,
-            isVisible: account.isVisible ?? true,
-            metrics: buildStoredSocialMetrics({
+          ...(shouldConnectYoutube ? { connectYoutubeAfterSave: true } : {}),
+          socialProfiles: values.socialAccounts
+            .filter((account) => !(shouldConnectYoutube && account.platform === "YouTube"))
+            .map((account) => ({
               platform: account.platform,
-              followerCount: account.metrics?.followerCount,
-              averageViews: account.metrics?.averageViews,
-              averageLikes: account.metrics?.averageLikes,
-            }),
-          })),
+              handle: account.handle,
+              url: account.profileUrl,
+              isVisible: account.isVisible ?? true,
+              metrics: buildStoredSocialMetrics({
+                platform: account.platform,
+                followerCount: account.metrics?.followerCount,
+                averageViews: account.metrics?.averageViews,
+                averageLikes: account.metrics?.averageLikes,
+              }),
+            })),
         }),
       });
       const result: unknown = await response.json();
@@ -588,7 +612,7 @@ export default function InfluencerProfileBuilder() {
       setIsSaving(false);
     }
 
-    window.location.assign("/influencer/dashboard");
+    window.location.assign(shouldConnectYoutube ? "/api/youtube/connect" : "/influencer/dashboard");
   }
 
   if (!isReady) {
@@ -617,7 +641,7 @@ export default function InfluencerProfileBuilder() {
         </p>
       </header>
 
-      <form className="space-y-5 rounded-2xl border border-[#dce5d2] bg-gradient-to-br from-white to-[#f7faf4] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit(onSubmit, onInvalidSubmit)}>
+      <form className="space-y-5 rounded-2xl border border-[#dce5d2] bg-gradient-to-br from-white to-[#f7faf4] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" noValidate onSubmit={handleSubmit((values) => onSubmit(values), onInvalidSubmit)}>
         <fieldset className="grid gap-4 rounded-xl border border-stone-200 bg-white p-4 sm:grid-cols-2 sm:p-5">
           <legend className="sr-only">Public profile details</legend>
           <div className="flex flex-col gap-2">
@@ -662,7 +686,9 @@ export default function InfluencerProfileBuilder() {
         <fieldset className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
           <legend className="text-[11px] font-bold text-stone-700">Social media links</legend>
           <p className="mb-3 mt-1 text-[10px] leading-5 text-stone-500">
-            Choose the platforms you use and add a link to each profile.
+            {isCreateAccountProfile
+              ? "Choose your platforms. Connect YouTube to verify your channel and fill in its details automatically."
+              : "Choose the platforms you use and add a link to each profile."}
           </p>
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {creatorPlatforms.map((platform) => {
@@ -717,7 +743,16 @@ export default function InfluencerProfileBuilder() {
                   </div>
                   {account.platform === "YouTube" && (
                     <div className="mb-3 flex flex-wrap items-center gap-2">
-                      {isEditMode && isAccountProfile ? (
+                      {isCreateAccountProfile ? (
+                        <button
+                          className="inline-flex min-h-9 items-center justify-center rounded-md border border-[#cbd7c3] bg-white px-3 text-[10px] font-bold text-green-900 transition hover:bg-[#f6f9f2] disabled:cursor-not-allowed disabled:opacity-60"
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleSubmit((values) => onSubmit(values, true), onInvalidSubmit)()}
+                        >
+                          {isSaving ? "Saving profile..." : "Connect YouTube"}
+                        </button>
+                      ) : isEditMode && isAccountProfile ? (
                         <a
                           className="inline-flex min-h-9 items-center justify-center rounded-md border border-[#cbd7c3] bg-white px-3 text-[10px] font-bold text-green-900 transition hover:bg-[#f6f9f2]"
                           href="/api/youtube/connect"
@@ -726,6 +761,11 @@ export default function InfluencerProfileBuilder() {
                         </a>
                       ) : (
                         <span className="text-[9px] text-stone-500">Save your creator profile first, then connect YouTube.</span>
+                      )}
+                      {isCreateAccountProfile && (
+                        <p className="w-full text-[9px] leading-5 text-stone-500">
+                          Your profile will be saved first. Google will then verify your channel and fill in its details.
+                        </p>
                       )}
                       {watchedAccount?.isConnected && (
                         <button
@@ -752,37 +792,43 @@ export default function InfluencerProfileBuilder() {
                       )}
                     </div>
                   )}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="flex flex-col gap-2">
-                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-account-name`}>{account.platform} name or username</label>
-                      <input
-                        className={inputClassName}
-                        id={`${account.platform}-account-name`}
-                        placeholder="@yourname"
-                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
-                        aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)}
-                        aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined}
-                        {...register(`socialAccounts.${index}.handle`)}
-                      />
-                      {errors.socialAccounts?.[index]?.handle && <span className="text-[9px] text-red-700" id={`${account.platform}-account-name-error`}>{errors.socialAccounts[index]?.handle?.message}</span>}
+                  {account.platform === "YouTube" && isCreateAccountProfile ? (
+                    <p className="text-[9px] leading-5 text-stone-500">
+                      Connect your Google account to add your verified YouTube username and channel link automatically.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2">
+                        <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-account-name`}>{account.platform} name or username</label>
+                        <input
+                          className={inputClassName}
+                          id={`${account.platform}-account-name`}
+                          placeholder="@yourname"
+                          readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
+                          aria-invalid={Boolean(errors.socialAccounts?.[index]?.handle)}
+                          aria-describedby={errors.socialAccounts?.[index]?.handle ? `${account.platform}-account-name-error` : undefined}
+                          {...register(`socialAccounts.${index}.handle`)}
+                        />
+                        {errors.socialAccounts?.[index]?.handle && <span className="text-[9px] text-red-700" id={`${account.platform}-account-name-error`}>{errors.socialAccounts[index]?.handle?.message}</span>}
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-profile-link`}>{account.platform} profile link</label>
+                        <input
+                          className={inputClassName}
+                          id={`${account.platform}-profile-link`}
+                          type="url"
+                          placeholder="https://"
+                          readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
+                          aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)}
+                          aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined}
+                          {...register(`socialAccounts.${index}.profileUrl`)}
+                        />
+                        {errors.socialAccounts?.[index]?.profileUrl && <span className="text-[9px] text-red-700" id={`${account.platform}-profile-link-error`}>{errors.socialAccounts[index]?.profileUrl?.message}</span>}
+                      </div>
                     </div>
-                    <div className="flex flex-col gap-2">
-                      <label className="text-[9px] font-semibold text-stone-600" htmlFor={`${account.platform}-profile-link`}>{account.platform} profile link</label>
-                      <input
-                        className={inputClassName}
-                        id={`${account.platform}-profile-link`}
-                        type="url"
-                        placeholder="https://"
-                        readOnly={account.platform === "YouTube" && Boolean(watchedAccount?.isConnected)}
-                        aria-invalid={Boolean(errors.socialAccounts?.[index]?.profileUrl)}
-                        aria-describedby={errors.socialAccounts?.[index]?.profileUrl ? `${account.platform}-profile-link-error` : undefined}
-                        {...register(`socialAccounts.${index}.profileUrl`)}
-                      />
-                      {errors.socialAccounts?.[index]?.profileUrl && <span className="text-[9px] text-red-700" id={`${account.platform}-profile-link-error`}>{errors.socialAccounts[index]?.profileUrl?.message}</span>}
-                    </div>
-                  </div>
+                  )}
 
-                  {account.platform === "YouTube" && isEditMode && !watchedAccount?.isConnected ? (
+                  {account.platform === "YouTube" && (isEditMode || isCreateAccountProfile) && !watchedAccount?.isConnected ? (
                     <p className="mt-3 border-t border-[#e3e8dc] pt-3 text-[9px] text-stone-500">
                       Verified YouTube metrics will be available after you connect your channel.
                     </p>
@@ -848,8 +894,12 @@ export default function InfluencerProfileBuilder() {
         </fieldset>
 
         <fieldset className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
-          <legend className="text-[11px] font-bold text-stone-700">Profile picture</legend>
-          <label className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#cbd7c3] bg-[#f7faf4] p-4 text-[10px] text-stone-600 transition hover:border-green-700">
+          <legend className="text-[11px] font-bold text-stone-700">
+            Profile picture <span className="text-red-700">*Required</span>
+          </legend>
+          <label className={`mt-2 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed bg-[#f7faf4] p-4 text-[10px] transition hover:border-green-700 ${
+            errors.profilePicture ? "border-red-400 text-red-700" : "border-[#cbd7c3] text-stone-600"
+          }`}>
             {profilePicture ? (
               <span className="relative size-12 shrink-0 overflow-hidden rounded-full">
                 <Image
@@ -865,9 +915,31 @@ export default function InfluencerProfileBuilder() {
                 <UserRound size={17} aria-hidden="true" />
               </span>
             )}
-            <span><strong className="block text-stone-700">Choose a profile photo</strong><span>JPG, PNG, or WebP · up to 2 MB</span></span>
-            <input ref={profilePictureInputRef} className="sr-only" type="file" name="profilePicture" accept="image/jpeg,image/png,image/webp" onChange={handleProfilePictureChange} />
+            <span>
+              <strong className="block text-stone-700">
+                {profilePicture ? "Profile picture selected" : "Upload your profile picture"}
+              </strong>
+              <span>
+                {errors.profilePicture?.message ??
+                  "Required for your profile · JPG, PNG, or WebP · up to 2 MB"}
+              </span>
+            </span>
+            <input
+              ref={profilePictureInputRef}
+              className="sr-only"
+              type="file"
+              name="profilePicture"
+              accept="image/jpeg,image/png,image/webp"
+              aria-invalid={Boolean(errors.profilePicture)}
+              aria-describedby={errors.profilePicture ? "profile-picture-error" : undefined}
+              onChange={handleProfilePictureChange}
+            />
           </label>
+          {errors.profilePicture && (
+            <p className="mt-2 text-[9px] text-red-700" id="profile-picture-error" role="alert">
+              {errors.profilePicture.message}
+            </p>
+          )}
           {profilePicture && (
             <button className="mt-2 inline-flex items-center gap-1.5 text-[10px] font-semibold text-red-700 hover:underline" type="button" onClick={handleRemoveProfilePicture}>
               <Trash2 size={13} aria-hidden="true" /> Remove profile photo
@@ -890,7 +962,17 @@ export default function InfluencerProfileBuilder() {
         <div className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-3">
             <button className="inline-flex min-h-[45px] items-center justify-center gap-2 rounded-md bg-[#14231a] px-5 text-xs font-bold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSaving}>
-              {isSaving ? "Saving profile..." : isCreateAccountProfile ? "Create public profile" : isOAuthCompletion ? "Save profile and continue" : isEditMode ? "Save profile changes" : "Create profile preview"} <ArrowRight size={15} aria-hidden="true" />
+              {isSaving
+                ? "Saving profile..."
+                : isCreateAccountProfile && socialAccounts.some((account) => account.platform === "YouTube")
+                  ? "Save profile & connect YouTube"
+                  : isCreateAccountProfile
+                    ? "Create public profile"
+                    : isOAuthCompletion
+                      ? "Save profile and continue"
+                      : isEditMode
+                        ? "Save profile changes"
+                        : "Create profile preview"} <ArrowRight size={15} aria-hidden="true" />
             </button>
             {isEditMode && (
               <Link

@@ -1,4 +1,4 @@
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
@@ -35,6 +35,7 @@ const creatorProfileSchema = z.object({
   contactEmail: z.string().trim().email(),
   showContactEmail: z.boolean().optional(),
   termsAccepted: z.boolean().optional(),
+  connectYoutubeAfterSave: z.boolean().optional(),
   profilePictureDataUrl: z.string()
     .max(2_800_000)
     .regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/)
@@ -211,16 +212,33 @@ export async function POST(request: Request) {
     if (parsed.data.role === "influencer") {
       const profile = parsed.data;
       const [existingProfile] = await db
-        .select({ id: creatorProfiles.id })
+        .select({
+          id: creatorProfiles.id,
+          hasProfilePicture: sql<boolean>`${creatorProfiles.profileImageData} IS NOT NULL`,
+        })
         .from(creatorProfiles)
         .where(eq(creatorProfiles.userId, session.user.id))
         .limit(1);
-      if (!existingProfile && profile.socialProfiles.length === 0) {
+      if (profile.connectYoutubeAfterSave && existingProfile) {
+        return NextResponse.json({
+          error: "YouTube can only be connected after saving a new creator profile.",
+        }, { status: 400 });
+      }
+      if (
+        !existingProfile &&
+        profile.socialProfiles.length === 0 &&
+        profile.connectYoutubeAfterSave !== true
+      ) {
         return NextResponse.json({ error: "Select at least one social platform before creating your profile." }, { status: 400 });
       }
       let connectedYoutubeChannelId: string | null = null;
       if (!existingProfile && profile.termsAccepted !== true) {
         return NextResponse.json({ error: "Accept the terms before creating your public profile." }, { status: 400 });
+      }
+      if (profile.removeProfilePicture || (!profile.profilePictureDataUrl && !existingProfile?.hasProfilePicture)) {
+        return NextResponse.json({
+          error: "Upload your profile picture before saving your public profile.",
+        }, { status: 400 });
       }
       if (existingProfile) {
         const [youtubeConnection] = await db
