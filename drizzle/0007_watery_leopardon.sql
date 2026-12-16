@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "billing_payments_one_pending_per_brand_idx" ON "billing_payments" USING btree ("brand_profile_id") WHERE "billing_payments"."status" IN ('pending', 'unverified');

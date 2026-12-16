@@ -3,7 +3,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
-import { brandProfiles, conversations, creatorProfiles, messages } from "@/lib/db/schema";
+import {
+  brandProfiles,
+  conversations,
+  creatorProfiles,
+  messages,
+  unlockedCreatorProfiles,
+} from "@/lib/db/schema";
+import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
 
 const startConversationSchema = z.object({
   creatorUsername: z.string().trim().min(3).max(40).transform((username) => username.toLowerCase()),
@@ -103,6 +110,22 @@ export async function POST(request: Request) {
     }
     if (!creatorProfile) {
       return NextResponse.json({ error: "This creator profile is not available for messaging yet." }, { status: 404 });
+    }
+
+    const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
+    if (!activeSubscription) {
+      return NextResponse.json({ error: "Purchase or renew a package before contacting creators." }, { status: 402 });
+    }
+    const [unlock] = await db
+      .select({ id: unlockedCreatorProfiles.id })
+      .from(unlockedCreatorProfiles)
+      .where(and(
+        eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
+        eq(unlockedCreatorProfiles.creatorProfileId, creatorProfile.id),
+      ))
+      .limit(1);
+    if (!unlock) {
+      return NextResponse.json({ error: "Unlock this creator profile before starting a conversation." }, { status: 402 });
     }
 
     await db.insert(conversations).values({

@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { MapPin } from "lucide-react";
 import AuthShell from "../../components/auth-shell";
 import ConversationInbox from "../../components/conversation-inbox";
 import CreatorMarketplace from "../../components/creator-marketplace";
 import DeleteAccountButton from "../../components/delete-account-button";
 import SignOutButton from "../../components/sign-out-button";
+import SubscriptionCenter from "../../components/subscription-center";
+import { isAuthorizedAdmin } from "@/lib/admin";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
 import { brandProfiles } from "@/lib/db/schema";
@@ -21,9 +24,9 @@ export const metadata: Metadata = {
 export default async function BrandDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ conversationId?: string }>;
+  searchParams: Promise<{ conversationId?: string; payment?: string }>;
 }) {
-  const { conversationId } = await searchParams;
+  const { conversationId, payment } = await searchParams;
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login/brand");
   if (session.user.role !== "brand") redirect("/influencer/dashboard");
@@ -48,6 +51,11 @@ export default async function BrandDashboardPage({
                 BRAND & HIRING SPACE
               </span>
               <div className="flex flex-wrap items-center justify-end gap-2">
+                {isAuthorizedAdmin(session.user.email, session.user.emailVerified) && (
+                  <Link className="inline-flex min-h-9 items-center rounded-md border border-white/20 px-3 text-[9px] font-bold text-white" href="/admin/subscriptions">
+                    Admin subscriptions
+                  </Link>
+                )}
                 <DeleteAccountButton />
                 <SignOutButton />
               </div>
@@ -91,7 +99,8 @@ export default async function BrandDashboardPage({
 
         </div>
 
-        <CreatorMarketplace />
+        <CreatorMarketplace paymentStatus={payment} />
+        <SubscriptionCenter />
         <ConversationInbox viewerUserId={session.user.id} viewerRole="brand" initialConversationId={conversationId} />
       </section>
     </AuthShell>

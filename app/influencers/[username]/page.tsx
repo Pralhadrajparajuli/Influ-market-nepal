@@ -7,8 +7,14 @@ import { marketplaceCreators } from "../../components/creator-marketplace-data";
 import CreatorPublicProfile from "../../components/creator-public-profile";
 import { getAuth } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
-import { creatorProfiles, socialAccounts } from "@/lib/db/schema";
+import {
+  brandProfiles,
+  creatorProfiles,
+  socialAccounts,
+  unlockedCreatorProfiles,
+} from "@/lib/db/schema";
 import { parseSocialMetrics } from "@/lib/social-metrics";
+import { getActiveSubscriptionForBrand } from "@/lib/subscriptions";
 
 export const dynamicParams = true;
 
@@ -62,10 +68,37 @@ export default async function InfluencerPublicProfilePage({
     .where(sql`lower(${creatorProfiles.username}) = ${username.toLowerCase()}`)
     .limit(1);
 
-  if (profile && !profile.isPublic && profile.userId !== session?.user.id) notFound();
+  const isOwner = Boolean(profile && session?.user.role === "influencer" && profile.userId === session.user.id);
+  if (profile && !profile.isPublic && !isOwner) notFound();
+
+  let hasActivePackage = false;
+  let hasUnlockedProfile = false;
+  if (profile && session?.user.role === "brand") {
+    const [brandProfile] = await db
+      .select({ id: brandProfiles.id })
+      .from(brandProfiles)
+      .where(eq(brandProfiles.userId, session.user.id))
+      .limit(1);
+    if (brandProfile) {
+      const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
+      hasActivePackage = Boolean(activeSubscription);
+      if (activeSubscription) {
+        const [unlock] = await db
+          .select({ id: unlockedCreatorProfiles.id })
+          .from(unlockedCreatorProfiles)
+          .where(and(
+            eq(unlockedCreatorProfiles.brandProfileId, brandProfile.id),
+            eq(unlockedCreatorProfiles.creatorProfileId, profile.id),
+          ))
+          .limit(1);
+        hasUnlockedProfile = Boolean(unlock);
+      }
+    }
+  }
+  const canViewProfile = isOwner || (session?.user.role === "brand" && hasActivePackage && hasUnlockedProfile);
 
   let initialProfile: CreatorProfile | undefined;
-  if (profile) {
+  if (profile && canViewProfile) {
     const accounts = await db
       .select({
         platform: socialAccounts.platform,
@@ -119,6 +152,9 @@ export default async function InfluencerPublicProfilePage({
     <CreatorPublicProfile
       username={username}
       initialProfile={initialProfile}
+      isLocked={Boolean(profile && !canViewProfile)}
+      hasActivePackage={hasActivePackage}
+      creatorProfileId={profile?.id}
       isHiringTeam={session?.user.role === "brand"}
       viewerUserId={session?.user.role === "brand" ? session.user.id : undefined}
     />

@@ -8,6 +8,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  integer,
 } from "drizzle-orm/pg-core";
 
 const timestampColumn = (name: string) =>
@@ -107,6 +108,136 @@ export const brandProfiles = pgTable("brand_profiles", {
   createdAt: timestampColumn("created_at").notNull().defaultNow(),
   updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
 });
+
+export const billingPayments = pgTable(
+  "billing_payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    brandProfileId: uuid("brand_profile_id").notNull().references(() => brandProfiles.id, { onDelete: "cascade" }),
+    packageId: text("package_id").notNull(),
+    packageName: text("package_name").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("NPR"),
+    productCode: text("product_code").notNull(),
+    transactionUuid: text("transaction_uuid").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    status: text("status").notNull().default("pending"),
+    esewaReferenceId: text("esewa_reference_id"),
+    gatewayStatus: text("gateway_status"),
+    verifiedAt: timestampColumn("verified_at"),
+    failureReason: text("failure_reason"),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+    updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("billing_payments_transaction_uuid_idx").on(table.transactionUuid),
+    uniqueIndex("billing_payments_brand_idempotency_idx").on(table.brandProfileId, table.idempotencyKey),
+    uniqueIndex("billing_payments_one_pending_per_brand_idx")
+      .on(table.brandProfileId)
+      .where(sql`${table.status} IN ('pending', 'unverified')`),
+    index("billing_payments_brand_created_idx").on(table.brandProfileId, table.createdAt),
+    index("billing_payments_status_created_idx").on(table.status, table.createdAt),
+  ],
+);
+
+export const brandSubscriptions = pgTable(
+  "brand_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    brandProfileId: uuid("brand_profile_id").notNull().references(() => brandProfiles.id, { onDelete: "cascade" }),
+    paymentId: uuid("payment_id").notNull().unique().references(() => billingPayments.id, { onDelete: "cascade" }),
+    packageId: text("package_id").notNull(),
+    packageName: text("package_name").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("NPR"),
+    transactionUuid: text("transaction_uuid").notNull().unique(),
+    startsAt: timestampColumn("starts_at").notNull(),
+    expiresAt: timestampColumn("expires_at").notNull(),
+    profileLimit: integer("profile_limit").notNull(),
+    unlockedProfileCount: integer("unlocked_profile_count").notNull().default(0),
+    status: text("status").notNull().default("active"),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+    updatedAt: timestampColumn("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("brand_subscriptions_brand_status_idx").on(table.brandProfileId, table.status),
+    index("brand_subscriptions_expires_at_idx").on(table.expiresAt),
+    uniqueIndex("brand_subscriptions_one_active_per_brand_idx")
+      .on(table.brandProfileId)
+      .where(sql`${table.status} = 'active'`),
+  ],
+);
+
+export const unlockedCreatorProfiles = pgTable(
+  "unlocked_creator_profiles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    brandProfileId: uuid("brand_profile_id").notNull().references(() => brandProfiles.id, { onDelete: "cascade" }),
+    creatorProfileId: uuid("creator_profile_id").notNull(),
+    creatorUsername: text("creator_username").notNull(),
+    creatorName: text("creator_name").notNull(),
+    unlockedAt: timestampColumn("unlocked_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("unlocked_creator_profiles_brand_creator_idx").on(table.brandProfileId, table.creatorProfileId),
+    index("unlocked_creator_profiles_brand_idx").on(table.brandProfileId),
+  ],
+);
+
+export const subscriptionProfileUnlocks = pgTable(
+  "subscription_profile_unlocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    subscriptionId: uuid("subscription_id").notNull().references(() => brandSubscriptions.id, { onDelete: "cascade" }),
+    creatorProfileId: uuid("creator_profile_id").notNull().references(() => creatorProfiles.id, { onDelete: "cascade" }),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("subscription_profile_unlocks_subscription_creator_idx").on(table.subscriptionId, table.creatorProfileId),
+    index("subscription_profile_unlocks_subscription_idx").on(table.subscriptionId),
+  ],
+);
+
+export const userNotifications = pgTable(
+  "user_notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    eventKey: text("event_key").notNull(),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    readAt: timestampColumn("read_at"),
+    emailStatus: text("email_status").notNull().default("pending"),
+    emailClaimedAt: timestampColumn("email_claimed_at"),
+    emailSentAt: timestampColumn("email_sent_at"),
+    emailAttempts: integer("email_attempts").notNull().default(0),
+    emailLastError: text("email_last_error"),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_notifications_user_event_idx").on(table.userId, table.eventKey),
+    index("user_notifications_user_created_idx").on(table.userId, table.createdAt),
+    index("user_notifications_email_status_idx").on(table.emailStatus, table.createdAt),
+  ],
+);
+
+export const subscriptionAdminAuditLogs = pgTable(
+  "subscription_admin_audit_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorUserId: text("actor_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    brandProfileId: uuid("brand_profile_id").notNull().references(() => brandProfiles.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id").references(() => brandSubscriptions.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestampColumn("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("subscription_admin_audit_logs_brand_created_idx").on(table.brandProfileId, table.createdAt),
+    index("subscription_admin_audit_logs_subscription_idx").on(table.subscriptionId),
+  ],
+);
 
 export const socialConnections = pgTable(
   "social_connections",
@@ -252,4 +383,10 @@ export const schema = {
   oauthStates,
   conversations,
   messages,
+  billingPayments,
+  brandSubscriptions,
+  unlockedCreatorProfiles,
+  subscriptionProfileUnlocks,
+  userNotifications,
+  subscriptionAdminAuditLogs,
 };

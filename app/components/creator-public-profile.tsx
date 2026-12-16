@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   ArrowLeft,
@@ -63,6 +64,9 @@ type CreatorPublicProfileProps = {
   isHiringTeam?: boolean;
   viewerUserId?: string;
   initialProfile?: CreatorProfile;
+  isLocked?: boolean;
+  hasActivePackage?: boolean;
+  creatorProfileId?: string;
 };
 
 export default function CreatorPublicProfile({
@@ -71,19 +75,25 @@ export default function CreatorPublicProfile({
   isHiringTeam = false,
   viewerUserId,
   initialProfile,
+  isLocked = false,
+  hasActivePackage = false,
+  creatorProfileId,
 }: CreatorPublicProfileProps) {
   const sampleProfile = getMarketplaceCreator(username);
+  const router = useRouter();
   const [profile, setProfile] = useState<CreatorProfile | null>(
-    initialProfile ?? sampleProfile ?? null,
+    isLocked ? null : initialProfile ?? sampleProfile ?? null,
   );
   const [loadError, setLoadError] = useState("");
   const [hasPackage, setHasPackage] = useState(false);
   const [isDatabaseProfile, setIsDatabaseProfile] = useState(Boolean(initialProfile));
-  const [isLoadingProfile, setIsLoadingProfile] = useState(!initialProfile && !sampleProfile);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(!isLocked && !initialProfile && !sampleProfile);
   const [isStartingConversation, setIsStartingConversation] = useState(false);
+  const [isUnlockingProfile, setIsUnlockingProfile] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isChatWidgetOpen, setIsChatWidgetOpen] = useState(false);
   const [conversationNotice, setConversationNotice] = useState("");
+  const [unlockNotice, setUnlockNotice] = useState("");
   const marketplaceIndex = marketplaceCreators.findIndex((creator) => creator.username === username);
   const isLockedMarketplaceProfile = !isDatabaseProfile && marketplaceIndex >= 2 && !hasPackage;
 
@@ -94,6 +104,15 @@ export default function CreatorPublicProfile({
     setActiveConversationId(null);
     setIsChatWidgetOpen(false);
     setConversationNotice("");
+    setUnlockNotice("");
+    if (isLocked) {
+      setProfile(null);
+      setIsLoadingProfile(false);
+      setIsDatabaseProfile(true);
+      return () => {
+        active = false;
+      };
+    }
     setProfile(initialProfile ?? currentSampleProfile ?? null);
     setIsDatabaseProfile(Boolean(initialProfile));
 
@@ -147,7 +166,7 @@ export default function CreatorPublicProfile({
     return () => {
       active = false;
     };
-  }, [initialProfile, username]);
+  }, [initialProfile, isLocked, username]);
 
   async function startConversation() {
     if (!isHiringTeam || !viewerUserId) {
@@ -185,6 +204,34 @@ export default function CreatorPublicProfile({
     }
   }
 
+  async function unlockCreatorProfile() {
+    if (!creatorProfileId) return;
+    setIsUnlockingProfile(true);
+    setUnlockNotice("");
+    try {
+      const response = await fetch("/api/creator-unlocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ creatorProfileId }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const errorMessage =
+          typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+            ? result.error
+            : "Unable to unlock this creator profile.";
+        setUnlockNotice(errorMessage);
+        return;
+      }
+      router.refresh();
+    } catch (error) {
+      console.error("Could not unlock creator profile.", error);
+      setUnlockNotice("We couldn’t unlock this profile. Check your connection and try again.");
+    } finally {
+      setIsUnlockingProfile(false);
+    }
+  }
+
   return (
     <div className="min-h-svh bg-[#f5f7f2]">
       <header className="mx-auto flex h-[76px] w-full max-w-[1160px] items-center justify-between border-b border-[#dce5d2] px-5 sm:px-8">
@@ -199,7 +246,39 @@ export default function CreatorPublicProfile({
       </header>
 
       <main className="mx-auto max-w-[1160px] px-5 py-8 sm:px-8 sm:py-12">
-        {isLockedMarketplaceProfile ? (
+        {isLocked ? (
+          <section className="mx-auto max-w-[540px] rounded-md border border-stone-200 bg-white p-7 text-center sm:p-9">
+            <span className="mx-auto grid size-12 place-items-center rounded-full bg-stone-100 text-stone-500">
+              <LockKeyhole size={21} aria-hidden="true" />
+            </span>
+            <p className="mt-5 text-[9px] font-bold tracking-[1.6px] text-[#704b76]">FULL PROFILE LOCKED</p>
+            <h1 className="mt-2 font-display text-[28px] font-semibold tracking-[-1px] text-ink">Unlock creator details</h1>
+            <p className="mt-3 text-[11px] leading-6 text-stone-500">
+              {hasActivePackage
+                ? "Unlock this creator using your active package. Previously unlocked profiles are restored automatically after renewal."
+                : "Purchase or renew a package to view this profile. Your previous unlock history is saved."}
+            </p>
+            {isHiringTeam && hasActivePackage ? (
+              <button
+                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                type="button"
+                onClick={() => void unlockCreatorProfile()}
+                disabled={isUnlockingProfile}
+              >
+                <LockKeyhole size={14} aria-hidden="true" />
+                {isUnlockingProfile ? "Unlocking…" : "Unlock creator profile"}
+              </button>
+            ) : (
+              <Link
+                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white"
+                href={isHiringTeam ? "/brand/dashboard#package-access" : "/login/brand"}
+              >
+                {isHiringTeam ? "View package options" : "Sign in to continue"} <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            )}
+            {unlockNotice && <p className="mt-4 text-[10px] text-red-700" role="alert">{unlockNotice}</p>}
+          </section>
+        ) : isLockedMarketplaceProfile ? (
           <section className="mx-auto max-w-[540px] rounded-md border border-stone-200 bg-white p-7 text-center sm:p-9">
             <span className="mx-auto grid size-12 place-items-center rounded-full bg-stone-100 text-stone-500">
               <LockKeyhole size={21} aria-hidden="true" />

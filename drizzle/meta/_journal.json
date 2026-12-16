@@ -43,6 +43,27 @@
       "when": 1797412053113,
       "tag": "0005_perfect_may_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797418433345,
+      "tag": "0006_slimy_shooting_star",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797418579584,
+      "tag": "0007_watery_leopardon",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797418663765,
+      "tag": "0008_common_tony_stark",
+      "breakpoints": true
     }
   ]
 }
