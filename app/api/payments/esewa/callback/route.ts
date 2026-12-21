@@ -40,7 +40,11 @@ export async function GET(request: Request) {
       parsedUuid.data,
       resultType === "success" && encodedData ? callback : undefined,
     );
-    if (processed.status === "successful") {
+    if (
+      processed.status === "successful" ||
+      processed.status === "failed" ||
+      processed.status === "cancelled"
+    ) {
       try {
         await sendPendingNotificationEmails();
       } catch (error) {

@@ -215,10 +215,15 @@ export default function CreatorMarketplace() {
     () => creators.filter((creator) => !creator.hasAccess),
     [creators],
   );
-  const canUnlockMore = Boolean(
-    activeSubscription &&
-    activeSubscription.unlockedProfileCount < activeSubscription.profileLimit,
+  const remainingUnlocks = activeSubscription
+    ? Math.max(0, activeSubscription.profileLimit - activeSubscription.unlockedProfileCount)
+    : 0;
+  const canUnlockMore = Boolean(activeSubscription && remainingUnlocks > 0);
+  const nextUnlockableCreator = useMemo(
+    () => lockedCreators.find((creator) => !creator.isUnlocked) ?? lockedCreators[0] ?? null,
+    [lockedCreators],
   );
+  const showExploreMoreCard = creators.length > 0 && (!hasPackage || lockedCreators.length > 0);
 
   return (
     <section className="mt-7 rounded-2xl border border-stone-200 bg-gradient-to-b from-white to-[#fbfcf8] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" aria-label="Creator discovery">
@@ -289,7 +294,8 @@ export default function CreatorMarketplace() {
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[9px] text-stone-500">
-          <Filter size={13} aria-hidden="true" /> {filteredCreators.length} visible match · {lockedCreators.length} locked
+          <Filter size={13} aria-hidden="true" /> {filteredCreators.length} visible match
+          {lockedCreators.length > 0 ? ` · ${lockedCreators.length} locked` : ""}
         </p>
         {(query || contentCategory !== "All categories" || platform !== "All platforms" || minimumFollowers !== "0") && (
           <button className="text-[9px] font-bold text-green-900 underline underline-offset-4" type="button" onClick={() => {
@@ -307,17 +313,15 @@ export default function CreatorMarketplace() {
         <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500" role="status">
           Loading creator profiles…
         </p>
-      ) : filteredCreators.length > 0 || lockedCreators.length > 0 ? (
+      ) : filteredCreators.length > 0 || showExploreMoreCard ? (
         <>
         {filteredCreators.length === 0 && creators.length > 0 && (
           <p className="mt-4 rounded-lg border border-stone-200 bg-stone-50 p-4 text-center text-[10px] text-stone-500">
-            No available creators match these filters. Locked profiles remain listed below.
+            No visible creators match these filters.
           </p>
         )}
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredCreators.map((creator) => {
-            const creatorIndex = creators.findIndex((item) => item.username === creator.username);
-            const canView = creator.hasAccess;
             const preferredPlatform = selectedPlatforms[creator.username];
             const activeAccount =
               creator.socialAccounts.find((account) => account.platform === preferredPlatform) ??
@@ -337,9 +341,9 @@ export default function CreatorMarketplace() {
                     : "bg-amber-100 text-amber-900";
 
             return (
-              <article key={creator.username} className={`flex flex-col overflow-hidden rounded-xl border bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)] ${canView ? "border-stone-200" : "border-stone-200/70"}`}>
+              <article key={creator.username} className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)]">
                 <div className="relative h-[170px] overflow-hidden bg-stone-100">
-                  {canView && creator.profilePicture ? (
+                  {creator.profilePicture ? (
                     <div className="absolute inset-0">
                       <Image
                         src={creator.profilePicture}
@@ -354,24 +358,16 @@ export default function CreatorMarketplace() {
                         className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[rgba(21,22,25,.72)]"
                       />
                     </div>
-                  ) : canView ? (
+                  ) : (
                     <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-stone-100 to-stone-200">
                       <span className="grid size-16 place-items-center rounded-full border border-stone-300 bg-white text-stone-400">
                         <Users size={22} aria-hidden="true" />
                       </span>
                     </div>
-                  ) : (
-                    <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-stone-100 to-stone-200">
-                      <span className="grid size-16 place-items-center rounded-full border border-stone-300 bg-white text-stone-400">
-                        <LockKeyhole size={22} aria-hidden="true" />
-                      </span>
-                    </div>
                   )}
-                  {canView && (
-                    <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1 text-[8px] font-bold text-ink backdrop-blur">
-                      {creator.contentCategory}
-                    </span>
-                  )}
+                  <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1 text-[8px] font-bold text-ink backdrop-blur">
+                    {creator.contentCategory}
+                  </span>
                   {creator.isFreeAccess && (
                     <span className="absolute right-3 top-3 rounded-full bg-lime px-2.5 py-1 text-[8px] font-bold text-[#14231a]">
                       FREE
@@ -382,26 +378,13 @@ export default function CreatorMarketplace() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h3 className="truncate font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
-                        {canView ? creator.displayName : `Creator ${creatorIndex + 1}`}
+                        {creator.displayName}
                       </h3>
-                      {canView && <p className="mt-1 truncate text-[9px] text-stone-500">{creator.location}</p>}
+                      <p className="mt-1 truncate text-[9px] text-stone-500">{creator.location}</p>
                     </div>
-                    {!canView && (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#edf4df] px-2.5 py-1 text-[9px] font-bold text-green-950">
-                        <Users size={11} aria-hidden="true" /> {creator.followerLabel}
-                      </span>
-                    )}
                   </div>
 
-                  {!canView && (
-                    <p className="mt-3 line-clamp-2 text-[10px] leading-5 text-stone-500">
-                      {hasPackage
-                        ? "Use one profile from your active package to view these details."
-                        : "Choose a package to unlock creator details."}
-                    </p>
-                  )}
-
-                  {canView && creator.socialAccounts.length > 0 && (
+                  {creator.socialAccounts.length > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={`Social media platforms for ${creator.displayName}`}>
                       {creator.socialAccounts.map((account) => {
                         const isSelected = activeAccount?.platform === account.platform;
@@ -431,7 +414,7 @@ export default function CreatorMarketplace() {
                     </div>
                   )}
 
-                  {canView && activeAccount && (
+                  {activeAccount && (
                     <div
                       role="tabpanel"
                       aria-label={`${activeAccount.platform} metrics for ${creator.displayName}`}
@@ -494,105 +477,61 @@ export default function CreatorMarketplace() {
                   )}
 
                   <div className="mt-auto pt-4">
-                    {canView ? (
-                      <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900" href={`/influencers/${encodeURIComponent(creator.username)}`}>
-                        View creator profile <ArrowUpRight size={13} aria-hidden="true" />
-                      </Link>
-                    ) : (
-                      hasPackage && creator.profileId ? (
-                        <button
-                          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2] disabled:cursor-not-allowed disabled:opacity-60"
-                          type="button"
-                          disabled={unlockingCreatorId !== null}
-                          onClick={() => void unlockCreatorProfile(creator.profileId!)}
-                        >
-                          <LockKeyhole size={13} aria-hidden="true" />
-                          {unlockingCreatorId === creator.profileId ? "Unlocking…" : "Unlock profile"}
-                        </button>
-                      ) : (
-                        <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 text-[9px] font-bold text-ink transition hover:border-green-700 hover:bg-[#f6f9f2]" href="/brand/dashboard/subscriptions#package-access">
-                          <LockKeyhole size={13} aria-hidden="true" /> View package options
-                        </Link>
-                      )
-                    )}
+                    <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900" href={`/influencers/${encodeURIComponent(creator.username)}`}>
+                      View creator profile <ArrowUpRight size={13} aria-hidden="true" />
+                    </Link>
                   </div>
                 </div>
               </article>
             );
           })}
-        </div>
-        {lockedCreators.length > 0 && (
-          <section className="mt-7" aria-labelledby="locked-creators-title">
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <p className="text-[8px] font-bold tracking-[1.4px] text-stone-400">MORE TO DISCOVER</p>
-                <h3 id="locked-creators-title" className="mt-1 font-display text-[18px] font-semibold text-ink">
-                  Locked creator profiles
-                </h3>
+
+          {showExploreMoreCard && (
+            <article className="flex flex-col overflow-hidden rounded-xl border border-dashed border-[#b9c8ab] bg-gradient-to-b from-[#fbfdf8] to-[#f3f7ec] transition duration-200 hover:-translate-y-1 hover:border-green-800 hover:shadow-[0_18px_38px_rgba(38,42,32,.10)]">
+              <div className="relative grid h-[170px] place-items-center overflow-hidden bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219]">
+                <span className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-lime/20 blur-2xl" aria-hidden="true" />
+                <span className="relative grid size-16 place-items-center rounded-full border border-lime/30 bg-white/10 text-lime shadow-sm">
+                  <LockKeyhole size={22} aria-hidden="true" />
+                </span>
+                <span className="absolute right-3 top-3 rounded-full border border-lime/30 bg-white/10 px-2.5 py-1 text-[8px] font-bold text-lime">
+                  {canUnlockMore && nextUnlockableCreator ? `${remainingUnlocks} LEFT` : "PACKAGE"}
+                </span>
               </div>
-              <span className="rounded-full bg-stone-100 px-3 py-1 text-[8px] font-semibold text-stone-500">
-                {lockedCreators.length} hidden until unlocked
-              </span>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {lockedCreators.map((creator) => {
-                const card = (
-                  <>
-                    <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#edf1e8] text-stone-500">
-                      <LockKeyhole size={20} aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[10px] font-bold text-ink">Influencer profile</span>
-                      <span className="mt-1 block text-[9px] leading-4 text-stone-500">
-                        {canUnlockMore
-                          ? "Use an available profile unlock to view this creator."
-                          : hasPackage
-                            ? "Your package limit is used. Upgrade to unlock more."
-                            : "Choose a package to view this creator."}
-                      </span>
-                      <span className="mt-2 inline-flex items-center gap-1 text-[8px] font-bold text-green-900">
-                        {canUnlockMore ? "Unlock profile" : "View access plans"}
-                        <ArrowUpRight size={11} aria-hidden="true" />
-                      </span>
-                    </span>
-                  </>
-                );
-
-                if (canUnlockMore && !creator.isUnlocked) {
-                  return (
-                    <article
-                      key={creator.profileId}
-                      className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
+              <div className="flex flex-1 flex-col p-4">
+                <h3 className="font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
+                  Explore more influencers
+                </h3>
+                <p className="mt-2 text-[10px] leading-5 text-stone-600">
+                  {canUnlockMore && nextUnlockableCreator
+                    ? `Use 1 of your ${remainingUnlocks} remaining profile ${remainingUnlocks === 1 ? "unlock" : "unlocks"} in ${activeSubscription?.packageName ?? "your package"} to reveal another influencer.`
+                    : hasPackage
+                      ? "Your current package unlock limit is used. Buy a package to explore more influencers."
+                      : "To explore more influencers, buy a package."}
+                </p>
+                <div className="mt-auto pt-4">
+                  {canUnlockMore && nextUnlockableCreator ? (
+                    <button
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+                      type="button"
+                      disabled={unlockingCreatorId !== null}
+                      onClick={() => void unlockCreatorProfile(nextUnlockableCreator.profileId)}
                     >
-                      {card}
-                      <button
-                        className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#d8e2d0] bg-[#f2f6ec] px-3 text-[8px] font-bold text-green-900 transition hover:bg-[#e8f0db] disabled:cursor-not-allowed disabled:opacity-60"
-                        type="button"
-                        disabled={unlockingCreatorId !== null}
-                        onClick={() => void unlockCreatorProfile(creator.profileId)}
-                      >
-                        {unlockingCreatorId === creator.profileId ? "Unlocking…" : "Unlock"}
-                      </button>
-                    </article>
-                  );
-                }
-
-                return (
-                  <Link
-                    key={creator.profileId}
-                    href="/brand/dashboard/subscriptions#package-access"
-                    aria-label={hasPackage
-                      ? "View subscription plans to upgrade and unlock a creator profile"
-                      : "View subscription plans to unlock a creator profile"}
-                    className="flex items-center gap-3 rounded-xl border border-dashed border-stone-300 bg-white/80 p-4 transition hover:border-green-800 hover:bg-white hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
-                  >
-                    {card}
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        )}
+                      <LockKeyhole size={13} aria-hidden="true" />
+                      {unlockingCreatorId === nextUnlockableCreator.profileId ? "Unlocking…" : "Unlock an influencer"}
+                    </button>
+                  ) : (
+                    <Link
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900"
+                      href="/brand/dashboard/subscriptions#package-access"
+                    >
+                      Buy a package <ArrowUpRight size={13} aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </article>
+          )}
+        </div>
         </>
       ) : (
         <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500">

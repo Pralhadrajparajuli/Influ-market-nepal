@@ -78,6 +78,7 @@ export default async function InfluencerPublicProfilePage({
   if (profile && !isOwner && !(await isEligibleCreatorProfile(profile.id))) notFound();
 
   let hasActivePackage = false;
+  let canUnlockWithPackage = false;
   let hasUnlockedProfile = false;
   let hasFreeAccess = false;
   if (profile && session?.user.role === "USER" && session.user.accountType === "ADVERTISER") {
@@ -91,6 +92,7 @@ export default async function InfluencerPublicProfilePage({
       const activeSubscription = await getActiveSubscriptionForBrand(brandProfile.id);
       hasActivePackage = Boolean(activeSubscription);
       if (activeSubscription) {
+        canUnlockWithPackage = activeSubscription.unlockedProfileCount < activeSubscription.profileLimit;
         hasUnlockedProfile = await hasSubscriptionUnlockedCreatorProfile(activeSubscription.id, profile.id);
       }
     }
@@ -162,6 +164,7 @@ export default async function InfluencerPublicProfilePage({
       initialProfile={initialProfile}
       isLocked={Boolean(profile && !canViewProfile)}
       hasActivePackage={hasActivePackage}
+      canUnlockWithPackage={canUnlockWithPackage}
       creatorProfileId={profile?.id}
       isHiringTeam={session?.user.role === "USER" && session.user.accountType === "ADVERTISER"}
       viewerUserId={session?.user.role === "USER" && session.user.accountType === "ADVERTISER" ? session.user.id : undefined}

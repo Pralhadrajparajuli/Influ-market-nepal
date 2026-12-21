@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, RefreshCw, ShieldCheck } from "lucide-react";
 import { z } from "zod";
+import SignOutButton from "./sign-out-button";
 
 const adminDataSchema = z.object({
   packages: z.array(z.object({
@@ -163,7 +164,7 @@ export default function AdminSubscriptionDashboard() {
             <h1 className="mt-3 font-display text-[28px] font-semibold tracking-[-1px]">Subscription administration</h1>
             <p className="mt-1 text-[10px] text-white/65">Payments activate access only after eSewa verification. Admin actions are audited.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               className="inline-flex min-h-10 items-center gap-2 rounded-md border border-white/20 px-3 text-[9px] font-bold text-white disabled:opacity-60"
               type="button"
@@ -175,6 +176,7 @@ export default function AdminSubscriptionDashboard() {
             <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/admin">
               <ArrowLeft size={13} aria-hidden="true" /> Admin dashboard
             </Link>
+            <SignOutButton />
           </div>
         </header>
 

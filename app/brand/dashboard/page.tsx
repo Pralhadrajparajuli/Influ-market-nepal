@@ -87,6 +87,11 @@ export default async function BrandDashboardPage({
           <Link className="ml-1 font-bold underline underline-offset-2" href="/brand/dashboard/subscriptions">
             View billing
           </Link>
+          {payment === "successful" && (
+            <Link className="ml-2 font-bold underline underline-offset-2" href="/brand/dashboard/creators">
+              Discover creators
+            </Link>
+          )}
         </p>
       )}
 

@@ -67,6 +67,9 @@ function paymentStatus(status: string) {
   if (status === "pending" || status === "unverified") {
     return { label: "Pending", className: "bg-amber-100 text-amber-900" };
   }
+  if (status === "cancelled") {
+    return { label: "Cancelled", className: "bg-stone-100 text-stone-700" };
+  }
   return { label: "Failed", className: "bg-red-50 text-red-800" };
 }
 
@@ -93,6 +96,23 @@ export default function SubscriptionCenter() {
   const [isLoading, setIsLoading] = useState(true);
   const [showPackages, setShowPackages] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const syncPackagesFromHash = () => {
+      if (window.location.hash === "#package-access") {
+        setShowPackages(true);
+      }
+    };
+    syncPackagesFromHash();
+    window.addEventListener("hashchange", syncPackagesFromHash);
+    return () => window.removeEventListener("hashchange", syncPackagesFromHash);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading && showPackages && window.location.hash === "#package-access") {
+      document.getElementById("package-access")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [isLoading, showPackages]);
 
   useEffect(() => {
     const controller = new AbortController();

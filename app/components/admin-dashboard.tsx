@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { z } from "zod";
+import SignOutButton from "./sign-out-button";
 
 const socialAccountSchema = z.object({
   creatorProfileId: z.string(),
@@ -249,6 +250,20 @@ export default function AdminDashboard() {
   async function savePackageValues(packageId: string) {
     const values = packageDrafts[packageId];
     if (!values) return;
+    if (
+      !Number.isInteger(values.amount) ||
+      values.amount < 1 ||
+      values.amount > 1_000_000 ||
+      !Number.isInteger(values.durationDays) ||
+      values.durationDays < 1 ||
+      values.durationDays > 3_650 ||
+      !Number.isInteger(values.profileLimit) ||
+      values.profileLimit < 1 ||
+      values.profileLimit > 10_000
+    ) {
+      setError("Enter valid whole numbers for package price, duration, and profile limit.");
+      return;
+    }
     setBusyAction(`package-values:${packageId}`);
     setError("");
     try {
@@ -325,10 +340,11 @@ export default function AdminDashboard() {
             <h1 className="mt-3 font-display text-[28px] font-semibold tracking-[-1px]">Platform administration</h1>
             <p className="mt-1 text-[10px] text-white/65">Manage accounts, platform settings, packages, notifications, and subscription operations.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link className="inline-flex min-h-10 items-center rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/admin/subscriptions">
               Payments & subscriptions
             </Link>
+            <SignOutButton />
           </div>
         </header>
 

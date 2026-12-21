@@ -64,6 +64,7 @@ type CreatorPublicProfileProps = {
   initialProfile?: CreatorProfile;
   isLocked?: boolean;
   hasActivePackage?: boolean;
+  canUnlockWithPackage?: boolean;
   creatorProfileId?: string;
 };
 
@@ -75,6 +76,7 @@ export default function CreatorPublicProfile({
   initialProfile,
   isLocked = false,
   hasActivePackage = false,
+  canUnlockWithPackage = hasActivePackage,
   creatorProfileId,
 }: CreatorPublicProfileProps) {
   const router = useRouter();
@@ -239,11 +241,13 @@ export default function CreatorPublicProfile({
             <p className="mt-5 text-[9px] font-bold tracking-[1.6px] text-[#704b76]">FULL PROFILE LOCKED</p>
             <h1 className="mt-2 font-display text-[28px] font-semibold tracking-[-1px] text-ink">Unlock creator details</h1>
             <p className="mt-3 text-[11px] leading-6 text-stone-500">
-              {hasActivePackage
+              {canUnlockWithPackage
                 ? "Unlock this creator using an available profile from your active package. Unlocks from expired packages do not carry over."
-                : "Purchase a package to unlock this profile. Your previous unlock history and existing conversations remain available."}
+                : hasActivePackage
+                  ? "Your current package profile limit has been reached. Purchase another package to unlock more creators."
+                  : "Purchase a package to unlock this profile. Your previous unlock history and existing conversations remain available."}
             </p>
-            {isHiringTeam && hasActivePackage ? (
+            {isHiringTeam && canUnlockWithPackage ? (
               <button
                 className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
