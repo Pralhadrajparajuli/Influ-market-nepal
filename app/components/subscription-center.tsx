@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import {
   CalendarDays,
-  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   History,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { z } from "zod";
@@ -51,7 +51,10 @@ const subscriptionResponseSchema = z.object({
 type SubscriptionResponse = z.infer<typeof subscriptionResponseSchema>;
 
 function formatDate(value: string) {
-  return new Date(value).toLocaleString();
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
 }
 
 function errorFromResponse(value: unknown, fallback: string) {
@@ -62,30 +65,30 @@ function errorFromResponse(value: unknown, fallback: string) {
 
 function paymentStatus(status: string) {
   if (status === "successful") {
-    return { label: "Completed", className: "bg-green-100 text-green-900" };
+    return { label: "Completed", className: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80" };
   }
   if (status === "pending" || status === "unverified") {
-    return { label: "Pending", className: "bg-amber-100 text-amber-900" };
+    return { label: "Pending", className: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80" };
   }
   if (status === "cancelled") {
     return { label: "Cancelled", className: "bg-stone-100 text-stone-700" };
   }
-  return { label: "Failed", className: "bg-red-50 text-red-800" };
+  return { label: "Failed", className: "bg-red-50 text-red-700 ring-1 ring-red-200/80" };
 }
 
 function subscriptionStatus(status: string) {
   if (status === "active") {
-    return { label: "Active", className: "bg-green-100 text-green-900" };
+    return { label: "Active", className: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80" };
   }
   if (status === "cancelled") {
-    return { label: "Cancelled", className: "bg-amber-100 text-amber-900" };
+    return { label: "Cancelled", className: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80" };
   }
   return { label: "Expired", className: "bg-stone-100 text-stone-600" };
 }
 
 function EmptyState({ children }: { children: string }) {
   return (
-    <p className="rounded-xl border border-dashed border-stone-200 bg-stone-50 px-4 py-8 text-center text-[10px] text-stone-500">
+    <p className="rounded-lg border border-dashed border-stone-200 bg-stone-50/70 px-4 py-8 text-center text-[13px] text-stone-500">
       {children}
     </p>
   );
@@ -142,132 +145,155 @@ export default function SubscriptionCenter() {
   const remainingPaidProfiles = activeSubscription
     ? Math.max(0, activeSubscription.profileLimit - activeSubscription.unlockedProfileCount)
     : 0;
+  const unlockUsagePercent = activeSubscription && activeSubscription.profileLimit > 0
+    ? Math.min(100, Math.round((activeSubscription.unlockedProfileCount / activeSubscription.profileLimit) * 100))
+    : 0;
 
   return (
-    <div className="mt-6 space-y-5" aria-label="Billing and subscription history">
+    <div className="space-y-6" aria-label="Billing and subscription history">
       {isLoading ? (
-        <p className="rounded-2xl border border-stone-200 bg-white px-5 py-10 text-center text-[10px] text-stone-500" role="status">
-          Loading billing information…
-        </p>
+        <div className="rounded-xl border border-stone-200 bg-white px-5 py-12 text-center text-sm text-stone-500" role="status">
+          Loading billing information...
+        </div>
       ) : subscriptionData ? (
         <>
-          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="current-subscription-title">
-            <div className="flex flex-wrap items-start justify-between gap-4">
+          <section
+            className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)] sm:p-6"
+            aria-labelledby="current-subscription-title"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4">
               <div>
-                <p className="inline-flex items-center gap-2 rounded-full bg-[#edf4df] px-3 py-1.5 text-[8px] font-bold tracking-[1.2px] text-green-900">
-                  <Sparkles size={12} aria-hidden="true" /> CURRENT ACCESS
-                </p>
-                <h2 id="current-subscription-title" className="mt-3 font-display text-[22px] font-semibold tracking-[-.7px] text-ink">
-                  Current Subscription
+                <h2 id="current-subscription-title" className="font-display text-lg font-semibold text-ink">
+                  Current plan
                 </h2>
-                <p className="mt-1 text-[10px] text-stone-500">
-                  Your paid discovery access expires automatically; your daily free profiles remain available.
+                <p className="mt-1 text-[13px] text-stone-500">
+                  Paid discovery access expires automatically; daily free profiles remain available.
                 </p>
               </div>
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[9px] font-bold ${
-                activeSubscription ? "bg-green-100 text-green-900" : "bg-stone-100 text-stone-700"
-              }`}>
-                <CheckCircle2 size={13} aria-hidden="true" />
-                {activeSubscription ? "Active" : "Free plan"}
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
+                  activeSubscription
+                    ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                    : "bg-stone-100 text-stone-700"
+                }`}
+              >
+                {activeSubscription ? "Active subscription" : "Free plan"}
               </span>
             </div>
 
-            <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
-                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">CURRENT PLAN</p>
-                <p className="mt-2 font-display text-[20px] font-semibold text-ink">
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] p-4">
+                <p className="text-xs font-medium text-stone-500">Plan tier</p>
+                <p className="mt-1.5 font-display text-xl font-semibold text-ink">
                   {activeSubscription?.packageName ?? "Free"}
                 </p>
-                <p className="mt-1 text-[9px] text-stone-500">
-                  {activeSubscription ? `NPR ${activeSubscription.amount} package` : "No paid subscription"}
+                <p className="mt-1 text-xs tabular-nums text-stone-500">
+                  {activeSubscription ? `NPR ${activeSubscription.amount.toLocaleString("en-NP")} package` : "No paid subscription"}
                 </p>
               </div>
-              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
-                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">FREE PROFILES</p>
-                <p className="mt-2 flex items-center gap-2 font-display text-[20px] font-semibold text-ink">
-                  <Users size={17} className="text-green-800" aria-hidden="true" /> 2 daily
+
+              <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] p-4">
+                <p className="text-xs font-medium text-stone-500">Daily free access</p>
+                <p className="mt-1.5 flex items-center gap-2 font-display text-xl font-semibold tabular-nums text-ink">
+                  <Users size={17} className="text-stone-400" aria-hidden="true" /> 2 daily
                 </p>
-                <p className="mt-1 text-[9px] text-stone-500">Rotating public creator profiles</p>
+                <p className="mt-1 text-xs text-stone-500">Rotating public creator profiles</p>
               </div>
-              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
-                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">PAID PROFILES REMAINING</p>
-                <p className="mt-2 font-display text-[20px] font-semibold text-ink">
+
+              <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] p-4">
+                <p className="text-xs font-medium text-stone-500">Paid unlocks remaining</p>
+                <p className="mt-1.5 font-display text-xl font-semibold tabular-nums text-ink">
                   {activeSubscription ? `${remainingPaidProfiles} of ${activeSubscription.profileLimit}` : "0"}
                 </p>
-                <p className="mt-1 text-[9px] text-stone-500">
-                  {activeSubscription ? "Additional profile unlocks" : "Choose a package for more"}
-                </p>
+                {activeSubscription ? (
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
+                    <div className="h-full rounded-full bg-[#14231a]" style={{ width: `${unlockUsagePercent}%` }} />
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-stone-500">Select a package below</p>
+                )}
               </div>
-              <div className="rounded-xl border border-stone-100 bg-[#fbfcf9] p-4">
-                <p className="text-[8px] font-bold tracking-[1px] text-stone-400">
-                  {activeSubscription ? "DURATION & EXPIRY" : "PACKAGE DURATION"}
+
+              <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] p-4">
+                <p className="text-xs font-medium text-stone-500">
+                  {activeSubscription ? "Duration & expiry" : "Package duration"}
                 </p>
-                <p className="mt-2 flex items-center gap-2 text-[12px] font-semibold text-ink">
-                  <CalendarDays size={15} className="text-green-800" aria-hidden="true" />
-                  {activeSubscription?.durationDays
-                    ? `${activeSubscription.durationDays} days`
-                    : "No paid package"}
+                <p className="mt-1.5 flex items-center gap-2 font-display text-xl font-semibold tabular-nums text-ink">
+                  <CalendarDays size={16} className="text-stone-400" aria-hidden="true" />
+                  {activeSubscription?.durationDays ? `${activeSubscription.durationDays} days` : "—"}
                 </p>
-                <p className="mt-1 text-[9px] leading-4 text-stone-500">
-                  {activeSubscription ? `Expires ${formatDate(activeSubscription.expiresAt)}` : "No paid expiry date"}
+                <p className="mt-1 text-xs tabular-nums text-stone-500">
+                  {activeSubscription ? `Until ${formatDate(activeSubscription.expiresAt)}` : "No paid expiry date"}
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 flex flex-col justify-between gap-3 rounded-xl border border-[#dce7d2] bg-[#f6f9f2] p-4 sm:flex-row sm:items-center">
-              <p className="max-w-[620px] text-[9px] leading-5 text-stone-600">
+            <div className="mt-5 flex flex-col justify-between gap-3 rounded-lg border border-stone-200/80 bg-[#f7f8f5] px-4 py-3.5 sm:flex-row sm:items-center">
+              <p className="max-w-[640px] text-[13px] leading-5 text-stone-600">
                 {activeSubscription
-                  ? `${activeSubscription.unlockedProfileCount} of ${activeSubscription.profileLimit} additional profiles used. Package access ends at expiry; existing conversations are not affected.`
-                  : "Free access includes 2 rotating influencer profiles. Choose a package to unlock additional creators."}
+                  ? `${activeSubscription.unlockedProfileCount} of ${activeSubscription.profileLimit} additional unlocks used. Package access ends at expiry; existing conversations remain open.`
+                  : "Free access includes 2 rotating creator profiles each day. Purchase a package to unlock more profiles."}
               </p>
               <button
-                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[9px] font-bold text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14231a]"
                 type="button"
                 aria-expanded={showPackages}
                 aria-controls={showPackages ? "package-access" : undefined}
                 onClick={() => setShowPackages((shown) => !shown)}
               >
-                <CreditCard size={14} aria-hidden="true" />
-                {activeSubscription ? "Renew Subscription" : "Choose Package"}
+                <CreditCard size={15} aria-hidden="true" />
+                <span>{activeSubscription ? "Renew or change plan" : "Choose a package"}</span>
+                {showPackages ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
             </div>
+
             {showPackages && <SubscriptionPackages />}
           </section>
 
-          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="payment-history-title">
-            <div className="flex items-center gap-3">
-              <span className="grid size-9 place-items-center rounded-xl bg-[#edf4df] text-green-900">
-                <CreditCard size={17} aria-hidden="true" />
-              </span>
+          <section
+            className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)] sm:p-6"
+            aria-labelledby="payment-history-title"
+          >
+            <div className="flex items-center gap-2.5 border-b border-stone-100 pb-4">
+              <CreditCard size={18} className="text-stone-400" aria-hidden="true" />
               <div>
-                <p className="text-[8px] font-bold tracking-[1.2px] text-green-800">TRANSACTIONS</p>
-                <h2 id="payment-history-title" className="font-display text-[20px] font-semibold text-ink">Payment History</h2>
+                <h2 id="payment-history-title" className="font-display text-base font-semibold text-ink">
+                  Payment history
+                </h2>
+                <p className="text-xs text-stone-500">All eSewa checkout attempts and verified receipts.</p>
               </div>
             </div>
-            <div className="mt-5">
+
+            <div className="mt-4">
               {subscriptionData.payments.length ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] border-collapse text-left">
+                  <table className="w-full min-w-[700px] border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-stone-100 text-[8px] font-bold tracking-[.8px] text-stone-400">
-                        <th className="px-3 py-3">PACKAGE</th>
-                        <th className="px-3 py-3">AMOUNT PAID</th>
-                        <th className="px-3 py-3">TRANSACTION ID</th>
-                        <th className="px-3 py-3">PAYMENT DATE</th>
-                        <th className="px-3 py-3">STATUS</th>
+                      <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                        <th className="px-3 py-2.5">Package</th>
+                        <th className="px-3 py-2.5">Amount</th>
+                        <th className="px-3 py-2.5">Transaction ID</th>
+                        <th className="px-3 py-2.5">Date</th>
+                        <th className="px-3 py-2.5">Status</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y divide-stone-100 text-[13px]">
                       {subscriptionData.payments.map((payment) => {
                         const status = paymentStatus(payment.status);
                         return (
-                          <tr className="border-b border-stone-50 last:border-0" key={payment.id}>
-                            <td className="px-3 py-4 text-[10px] font-semibold text-ink">{payment.packageName}</td>
-                            <td className="px-3 py-4 text-[10px] text-stone-700">NPR {payment.amount.toLocaleString("en-NP")}</td>
-                            <td className="max-w-[220px] break-all px-3 py-4 font-mono text-[8px] text-stone-500">{payment.transactionUuid}</td>
-                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(payment.createdAt)}</td>
-                            <td className="px-3 py-4">
-                              <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${status.className}`}>
+                          <tr key={payment.id} className="hover:bg-stone-50/70">
+                            <td className="px-3 py-3.5 font-medium text-ink">{payment.packageName}</td>
+                            <td className="px-3 py-3.5 tabular-nums text-stone-700">
+                              NPR {payment.amount.toLocaleString("en-NP")}
+                            </td>
+                            <td className="max-w-[240px] break-all px-3 py-3.5 font-mono text-xs text-stone-500">
+                              {payment.transactionUuid}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-600">
+                              {formatDate(payment.createdAt)}
+                            </td>
+                            <td className="px-3 py-3.5">
+                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}>
                                 {status.label}
                               </span>
                             </td>
@@ -283,46 +309,58 @@ export default function SubscriptionCenter() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="subscription-history-title">
-            <div className="flex items-center gap-3">
-              <span className="grid size-9 place-items-center rounded-xl bg-[#edf4df] text-green-900">
-                <History size={17} aria-hidden="true" />
-              </span>
+          <section
+            className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)] sm:p-6"
+            aria-labelledby="subscription-history-title"
+          >
+            <div className="flex items-center gap-2.5 border-b border-stone-100 pb-4">
+              <History size={18} className="text-stone-400" aria-hidden="true" />
               <div>
-                <p className="text-[8px] font-bold tracking-[1.2px] text-green-800">PLAN RECORDS</p>
-                <h2 id="subscription-history-title" className="font-display text-[20px] font-semibold text-ink">Subscription History</h2>
+                <h2 id="subscription-history-title" className="font-display text-base font-semibold text-ink">
+                  Subscription history
+                </h2>
+                <p className="text-xs text-stone-500">Past and current package periods and profile allowances.</p>
               </div>
             </div>
-            <div className="mt-5">
+
+            <div className="mt-4">
               {subscriptionData.subscriptions.length ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] border-collapse text-left">
+                  <table className="w-full min-w-[700px] border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-stone-100 text-[8px] font-bold tracking-[.8px] text-stone-400">
-                        <th className="px-3 py-3">PACKAGE</th>
-                        <th className="px-3 py-3">START DATE</th>
-                        <th className="px-3 py-3">EXPIRY DATE</th>
-                        <th className="px-3 py-3">PROFILE ALLOWANCE</th>
-                        <th className="px-3 py-3">STATUS</th>
+                      <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                        <th className="px-3 py-2.5">Package</th>
+                        <th className="px-3 py-2.5">Start date</th>
+                        <th className="px-3 py-2.5">Expiry date</th>
+                        <th className="px-3 py-2.5">Unlocks</th>
+                        <th className="px-3 py-2.5">Status</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y divide-stone-100 text-[13px]">
                       {subscriptionData.subscriptions.map((subscription) => {
                         const status = subscriptionStatus(subscription.status);
                         return (
-                          <tr className="border-b border-stone-50 last:border-0" key={subscription.id}>
-                            <td className="px-3 py-4">
-                              <p className="text-[10px] font-semibold text-ink">{subscription.packageName}</p>
-                              <p className="mt-1 text-[8px] text-stone-500">NPR {subscription.amount.toLocaleString("en-NP")}</p>
+                          <tr key={subscription.id} className="hover:bg-stone-50/70">
+                            <td className="px-3 py-3.5">
+                              <p className="font-medium text-ink">{subscription.packageName}</p>
+                              <p className="mt-0.5 text-xs tabular-nums text-stone-500">
+                                NPR {subscription.amount.toLocaleString("en-NP")}
+                              </p>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(subscription.startsAt)}</td>
-                            <td className="whitespace-nowrap px-3 py-4 text-[9px] text-stone-600">{formatDate(subscription.expiresAt)}</td>
-                            <td className="px-3 py-4 text-[9px] text-stone-600">
-                              <span className="font-semibold text-ink">{subscription.profileLimit} additional</span>
-                              <span className="block mt-1">{subscription.unlockedProfileCount} used</span>
+                            <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-600">
+                              {formatDate(subscription.startsAt)}
                             </td>
-                            <td className="px-3 py-4">
-                              <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${status.className}`}>
+                            <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-600">
+                              {formatDate(subscription.expiresAt)}
+                            </td>
+                            <td className="px-3 py-3.5 tabular-nums text-xs text-stone-600">
+                              <span className="font-medium text-ink">
+                                {subscription.unlockedProfileCount} / {subscription.profileLimit}
+                              </span>{" "}
+                              used
+                            </td>
+                            <td className="px-3 py-3.5">
+                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}>
                                 {status.label}
                               </span>
                             </td>
@@ -339,7 +377,12 @@ export default function SubscriptionCenter() {
           </section>
         </>
       ) : null}
-      {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[10px] text-red-800" role="alert">{error}</p>}
+
+      {error && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

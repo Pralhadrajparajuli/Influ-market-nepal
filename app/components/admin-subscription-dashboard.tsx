@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { z } from "zod";
-import SignOutButton from "./sign-out-button";
 
 const adminDataSchema = z.object({
   packages: z.array(z.object({
@@ -76,22 +75,37 @@ const adminDataSchema = z.object({
 });
 
 type AdminData = z.infer<typeof adminDataSchema>;
+type SubscriptionTab = "subscriptions" | "payments" | "unlocks" | "advertisers" | "audit";
 
 function formatDate(value: string) {
-  return new Date(value).toLocaleString();
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
 }
 
-function statusClass(status: string) {
-  if (status === "successful" || status === "active") return "bg-green-100 text-green-900";
-  if (status === "pending" || status === "unverified") return "bg-amber-100 text-amber-900";
-  return "bg-stone-100 text-stone-700";
+function statusBadgeClass(status: string) {
+  if (status === "successful" || status === "active") {
+    return "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80";
+  }
+  if (status === "pending" || status === "unverified") {
+    return "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80";
+  }
+  if (status === "failed" || status === "cancelled") {
+    return "bg-red-50 text-red-700 ring-1 ring-red-200/80";
+  }
+  return "bg-stone-100 text-stone-600";
 }
 
 export default function AdminSubscriptionDashboard() {
+  const [activeTab, setActiveTab] = useState<SubscriptionTab>("subscriptions");
   const [data, setData] = useState<AdminData | null>(null);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState("");
+  const [successNotice, setSuccessNotice] = useState("");
   const [loading, setLoading] = useState(true);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [cancellingTarget, setCancellingTarget] = useState<AdminData["subscriptions"][number] | null>(null);
+  const [reason, setReason] = useState("");
   const [busySubscriptionId, setBusySubscriptionId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -121,21 +135,26 @@ export default function AdminSubscriptionDashboard() {
     void loadData();
   }, [loadData]);
 
-  async function cancelSubscription(subscriptionId: string) {
-    const reason = reasons[subscriptionId]?.trim() ?? "";
-    if (reason.length < 5) {
+  async function confirmCancelSubscription() {
+    if (!cancellingTarget) return;
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 5) {
       setError("Enter an audit reason of at least five characters before cancelling.");
       return;
     }
-    if (!window.confirm("Cancel this active subscription? This immediately removes detailed profile access.")) return;
 
-    setBusySubscriptionId(subscriptionId);
+    setBusySubscriptionId(cancellingTarget.id);
     setError("");
+    setSuccessNotice("");
     try {
       const response = await fetch("/api/admin/subscriptions", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "cancel", subscriptionId, reason }),
+        body: JSON.stringify({
+          action: "cancel",
+          subscriptionId: cancellingTarget.id,
+          reason: trimmedReason,
+        }),
       });
       const result: unknown = await response.json();
       if (!response.ok) {
@@ -144,6 +163,9 @@ export default function AdminSubscriptionDashboard() {
           : "Subscription could not be cancelled.";
         throw new Error(message);
       }
+      setSuccessNotice(`Cancelled active ${cancellingTarget.packageName} access for ${cancellingTarget.companyName}.`);
+      setCancellingTarget(null);
+      setReason("");
       await loadData();
     } catch (cause) {
       console.error("Could not cancel subscription from admin dashboard.", cause);
@@ -153,151 +175,475 @@ export default function AdminSubscriptionDashboard() {
     }
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredSubscriptions = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.subscriptions;
+    return data.subscriptions.filter((item) =>
+      [item.companyName, item.advertiserEmail, item.packageName, item.transactionUuid]
+        .some((field) => field.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [data, normalizedQuery]);
+
+  const filteredPayments = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.payments;
+    return data.payments.filter((item) =>
+      [item.companyName, item.advertiserEmail, item.packageName, item.transactionUuid, item.esewaReferenceId ?? ""]
+        .some((field) => field.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [data, normalizedQuery]);
+
+  const filteredUnlocks = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.unlockedProfiles;
+    return data.unlockedProfiles.filter((item) =>
+      [item.companyName, item.advertiserEmail, item.creatorName, item.creatorUsername]
+        .some((field) => field.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [data, normalizedQuery]);
+
+  const filteredAdvertisers = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.advertisers;
+    return data.advertisers.filter((item) =>
+      [item.companyName, item.email, item.userId]
+        .some((field) => field.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [data, normalizedQuery]);
+
+  const activeCount = useMemo(
+    () => data?.subscriptions.filter((sub) => sub.status === "active" && !sub.isExpired).length ?? 0,
+    [data],
+  );
+  const verifiedPaymentCount = useMemo(
+    () => data?.payments.filter((payment) => payment.status === "successful").length ?? 0,
+    [data],
+  );
+
+  const tabs: Array<{ id: SubscriptionTab; label: string; count?: number }> = [
+    { id: "subscriptions", label: "Subscriptions", count: data?.subscriptions.length },
+    { id: "payments", label: "Payments", count: data?.payments.length },
+    { id: "unlocks", label: "Unlocked profiles", count: data?.unlockedProfiles.length },
+    { id: "advertisers", label: "Advertisers", count: data?.advertisers.length },
+    { id: "audit", label: "Audit log", count: data?.auditLogs.length },
+  ];
+
   return (
-    <main className="min-h-svh bg-[#f5f7f2] px-4 py-8 sm:px-8">
-      <div className="mx-auto max-w-[1200px]">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 text-white sm:p-7">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.4px] text-lime">
-              <ShieldCheck size={13} aria-hidden="true" /> ADMIN ONLY
-            </p>
-            <h1 className="mt-3 font-display text-[28px] font-semibold tracking-[-1px]">Subscription administration</h1>
-            <p className="mt-1 text-[10px] text-white/65">Payments activate access only after eSewa verification. Admin actions are audited.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              className="inline-flex min-h-10 items-center gap-2 rounded-md border border-white/20 px-3 text-[9px] font-bold text-white disabled:opacity-60"
-              type="button"
-              onClick={() => void loadData()}
-              disabled={loading}
-            >
-              <RefreshCw size={13} aria-hidden="true" /> Refresh
-            </button>
-            <Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/admin">
-              <ArrowLeft size={13} aria-hidden="true" /> Admin dashboard
-            </Link>
-            <SignOutButton />
-          </div>
-        </header>
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
+            Subscriptions &amp; billing
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">
+            Verify eSewa transactions, audit unlocked profiles, and manage active advertiser plans.
+          </p>
+        </div>
 
-        {error && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[10px] text-red-800" role="alert">{error}</p>}
-        {loading && !data ? (
-          <p className="mt-5 rounded-lg border border-stone-200 bg-white p-5 text-[10px] text-stone-500" role="status">Loading administration data…</p>
-        ) : data ? (
-          <>
-            <section className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Subscription packages">
-              {data.packages.map((plan) => (
-                <article className="rounded-xl border border-stone-200 bg-white p-4" key={plan.id}>
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-[16px] font-semibold text-ink">{plan.name}</h2>
-                    {plan.popular && <span className="text-[8px] font-bold tracking-wide text-green-800">MOST POPULAR</span>}
-                  </div>
-                  <p className="mt-2 text-[10px] text-stone-600">NPR {plan.amount} · {plan.durationDays} days · {plan.profileLimit} additional unlocks</p>
-                </article>
-              ))}
-            </section>
-
-            <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Advertisers ({data.advertisers.length})</h2>
-              <div className="mt-3 grid gap-2 md:grid-cols-2">
-                {data.advertisers.map((advertiser) => (
-                  <article className="rounded-lg border border-stone-100 bg-stone-50 p-3" key={advertiser.brandProfileId}>
-                    <p className="text-[10px] font-bold text-ink">{advertiser.companyName}</p>
-                    <p className="mt-1 text-[9px] text-stone-600">{advertiser.email}</p>
-                    <p className="mt-1 break-all font-mono text-[8px] text-stone-400">Account {advertiser.userId}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Subscriptions ({data.subscriptions.length})</h2>
-              <div className="mt-3 space-y-3">
-                {data.subscriptions.map((subscription) => (
-                  <article className="rounded-lg border border-stone-100 p-4" key={subscription.id}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] font-bold text-ink">{subscription.companyName} · {subscription.packageName}</p>
-                        <p className="mt-1 text-[9px] text-stone-600">{subscription.advertiserEmail} · NPR {subscription.amount}</p>
-                      </div>
-                      <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${statusClass(subscription.isExpired && subscription.status === "active" ? "expired" : subscription.status)}`}>
-                        {subscription.isExpired && subscription.status === "active" ? "expired by date" : subscription.status}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-[8px] text-stone-500">
-                      Starts {formatDate(subscription.startsAt)} · Expires {formatDate(subscription.expiresAt)} · {subscription.unlockedProfileCount}/{subscription.profileLimit} new profiles
-                    </p>
-                    <p className="mt-1 break-all font-mono text-[8px] text-stone-500">Transaction {subscription.transactionUuid}</p>
-                    {subscription.status === "active" && !subscription.isExpired && (
-                      <div className="mt-3 flex flex-wrap items-end gap-2">
-                        <label className="flex min-w-[240px] flex-1 flex-col gap-1 text-[8px] font-bold text-stone-600">
-                          Audit reason
-                          <input
-                            className="min-h-9 rounded-md border border-stone-200 px-2 text-[9px] font-normal"
-                            value={reasons[subscription.id] ?? ""}
-                            onChange={(event) => setReasons((current) => ({ ...current, [subscription.id]: event.target.value }))}
-                            placeholder="Reason for cancellation"
-                          />
-                        </label>
-                        <button
-                          className="min-h-9 rounded-md border border-red-200 px-3 text-[8px] font-bold text-red-800 disabled:opacity-60"
-                          type="button"
-                          onClick={() => void cancelSubscription(subscription.id)}
-                          disabled={busySubscriptionId !== null}
-                        >
-                          {busySubscriptionId === subscription.id ? "Cancelling…" : "Cancel access"}
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Payments ({data.payments.length})</h2>
-              <div className="mt-3 space-y-2">
-                {data.payments.map((payment) => (
-                  <article className="rounded-lg border border-stone-100 p-3" key={payment.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[9px] font-bold text-ink">{payment.companyName} · {payment.packageName} · {payment.currency} {payment.amount}</p>
-                      <span className={`rounded-full px-2.5 py-1 text-[8px] font-bold ${statusClass(payment.status)}`}>{payment.status}</span>
-                    </div>
-                    <p className="mt-1 text-[8px] text-stone-500">{payment.advertiserEmail} · {formatDate(payment.createdAt)} · eSewa {payment.gatewayStatus ?? "not verified"}</p>
-                    <p className="mt-1 break-all font-mono text-[8px] text-stone-500">Transaction {payment.transactionUuid} · Product {payment.productCode}</p>
-                    {payment.esewaReferenceId && <p className="mt-1 break-all font-mono text-[8px] text-stone-500">Reference {payment.esewaReferenceId}</p>}
-                    {payment.failureReason && <p className="mt-1 text-[8px] text-red-700">{payment.failureReason}</p>}
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Unlocked influencer profiles ({data.unlockedProfiles.length})</h2>
-              <div className="mt-3 grid gap-2 md:grid-cols-2">
-                {data.unlockedProfiles.map((unlock) => (
-                  <article className="rounded-lg border border-stone-100 bg-stone-50 p-3" key={`${unlock.brandProfileId}-${unlock.creatorProfileId}`}>
-                    <p className="text-[9px] font-bold text-ink">{unlock.companyName} → {unlock.creatorName} (@{unlock.creatorUsername})</p>
-                    <p className="mt-1 text-[8px] text-stone-500">{unlock.advertiserEmail} · {formatDate(unlock.unlockedAt)}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Admin audit history ({data.auditLogs.length})</h2>
-              <ul className="mt-3 space-y-2">
-                {data.auditLogs.map((entry) => (
-                  <li className="rounded-lg border border-stone-100 p-3" key={entry.id}>
-                    <p className="text-[9px] font-bold text-ink">{entry.action} · {entry.actorEmail} · {formatDate(entry.createdAt)}</p>
-                    <p className="mt-1 text-[8px] text-stone-600">{entry.reason}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3.5 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-60"
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden="true" />
+            Refresh
+          </button>
+          <Link
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3.5 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
+            href="/admin"
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            Platform overview
+          </Link>
+        </div>
       </div>
-    </main>
+
+      {error && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800" role="alert">
+          {error}
+        </p>
+      )}
+      {successNotice && (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-950" role="status">
+          {successNotice}
+        </p>
+      )}
+
+      {loading && !data ? (
+        <div className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center text-sm text-stone-500" role="status">
+          Loading billing and subscription data...
+        </div>
+      ) : data ? (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Billing metrics">
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Active plans</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums text-ink">{activeCount}</p>
+              <p className="mt-1 text-xs text-stone-500">of {data.subscriptions.length} total subscriptions</p>
+            </article>
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Verified payments</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums text-ink">{verifiedPaymentCount}</p>
+              <p className="mt-1 text-xs text-stone-500">of {data.payments.length} payment records</p>
+            </article>
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Unlocked profiles</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums text-ink">{data.unlockedProfiles.length}</p>
+              <p className="mt-1 text-xs text-stone-500">Cumulative advertiser unlocks</p>
+            </article>
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Advertisers</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums text-ink">{data.advertisers.length}</p>
+              <p className="mt-1 text-xs text-stone-500">Registered hiring organizations</p>
+            </article>
+          </section>
+
+          {cancellingTarget && (
+            <section
+              className="rounded-xl border border-red-200 bg-red-50/80 p-5"
+              role="dialog"
+              aria-label="Cancel active subscription"
+            >
+              <h2 className="font-display text-base font-semibold text-red-950">
+                Cancel active access for {cancellingTarget.companyName}?
+              </h2>
+              <p className="mt-1 text-[13px] text-red-800">
+                This immediately removes paid creator profile access for {cancellingTarget.advertiserEmail} and logs an audit entry.
+              </p>
+              <div className="mt-4 flex flex-wrap items-end gap-3">
+                <label className="min-w-[260px] flex-1 space-y-1">
+                  <span className="block text-xs font-medium text-red-900">Audit reason (min. 5 characters)</span>
+                  <input
+                    className="h-9 w-full rounded-lg border border-red-200 bg-white px-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-red-500 focus:outline-none"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="Reason for administrative cancellation"
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    className="h-9 rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white transition hover:bg-red-700 disabled:opacity-60"
+                    type="button"
+                    disabled={busySubscriptionId !== null}
+                    onClick={() => void confirmCancelSubscription()}
+                  >
+                    {busySubscriptionId === cancellingTarget.id ? "Cancelling..." : "Confirm cancellation"}
+                  </button>
+                  <button
+                    className="h-9 rounded-lg border border-stone-200 bg-white px-3.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    type="button"
+                    disabled={busySubscriptionId !== null}
+                    onClick={() => {
+                      setCancellingTarget(null);
+                      setReason("");
+                    }}
+                  >
+                    Keep active
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-0">
+            <nav className="-mb-px flex gap-2 overflow-x-auto" aria-label="Subscription sections" role="tablist">
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-[13px] font-medium transition ${
+                      isSelected
+                        ? "border-[#14231a] text-ink"
+                        : "border-transparent text-stone-500 hover:border-stone-300 hover:text-ink"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && (
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        isSelected ? "bg-stone-200 text-ink" : "bg-stone-100 text-stone-600"
+                      }`}>
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {activeTab !== "audit" && (
+              <div className="relative mb-2 w-full sm:w-72">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" aria-hidden="true" />
+                <input
+                  className="h-9 w-full rounded-lg border border-stone-200 bg-white pl-9 pr-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:outline-none"
+                  aria-label="Filter records"
+                  placeholder="Filter company, email, UUID..."
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          {activeTab === "subscriptions" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Advertiser</th>
+                      <th className="px-3 py-3">Package</th>
+                      <th className="px-3 py-3">Active window</th>
+                      <th className="px-3 py-3">Unlocks</th>
+                      <th className="px-3 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {filteredSubscriptions.map((subscription) => {
+                      const effectiveStatus =
+                        subscription.isExpired && subscription.status === "active"
+                          ? "expired by date"
+                          : subscription.status;
+                      return (
+                        <tr key={subscription.id} className="hover:bg-stone-50/70">
+                          <td className="px-5 py-3.5">
+                            <p className="font-medium text-ink">{subscription.companyName}</p>
+                            <p className="text-xs text-stone-500">{subscription.advertiserEmail}</p>
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <p className="font-medium text-ink">{subscription.packageName}</p>
+                            <p className="text-xs tabular-nums text-stone-500">NPR {subscription.amount}</p>
+                          </td>
+                          <td className="px-3 py-3.5 text-xs tabular-nums text-stone-600">
+                            <p>{formatDate(subscription.startsAt)}</p>
+                            <p className="text-stone-400">to {formatDate(subscription.expiresAt)}</p>
+                          </td>
+                          <td className="px-3 py-3.5 tabular-nums text-xs text-stone-700">
+                            {subscription.unlockedProfileCount} / {subscription.profileLimit}
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(effectiveStatus)}`}>
+                              {effectiveStatus}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            {subscription.status === "active" && !subscription.isExpired ? (
+                              <button
+                                type="button"
+                                disabled={busySubscriptionId !== null}
+                                onClick={() => {
+                                  setCancellingTarget(subscription);
+                                  setReason("");
+                                  setError("");
+                                }}
+                                className="inline-flex h-8 items-center rounded-md border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                              >
+                                Cancel access
+                              </button>
+                            ) : (
+                              <span className="text-xs text-stone-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredSubscriptions.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No matching subscriptions.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "payments" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[880px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Advertiser</th>
+                      <th className="px-3 py-3">Package</th>
+                      <th className="px-3 py-3">Amount</th>
+                      <th className="px-3 py-3">Transaction / Ref</th>
+                      <th className="px-3 py-3">Gateway</th>
+                      <th className="px-3 py-3">Date</th>
+                      <th className="px-5 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {filteredPayments.map((payment) => (
+                      <tr key={payment.id} className="hover:bg-stone-50/70">
+                        <td className="px-5 py-3.5">
+                          <p className="font-medium text-ink">{payment.companyName}</p>
+                          <p className="text-xs text-stone-500">{payment.advertiserEmail}</p>
+                        </td>
+                        <td className="px-3 py-3.5 font-medium text-ink">{payment.packageName}</td>
+                        <td className="px-3 py-3.5 tabular-nums text-stone-700">
+                          {payment.currency} {payment.amount.toLocaleString("en-NP")}
+                        </td>
+                        <td className="max-w-[240px] break-all px-3 py-3.5 font-mono text-xs text-stone-500">
+                          <p>{payment.transactionUuid}</p>
+                          {payment.esewaReferenceId && (
+                            <p className="mt-0.5 text-stone-400">Ref: {payment.esewaReferenceId}</p>
+                          )}
+                        </td>
+                        <td className="px-3 py-3.5 text-xs text-stone-600">
+                          <p>{payment.gatewayStatus ?? "Not verified"}</p>
+                          <p className="text-stone-400">{payment.productCode}</p>
+                          {payment.failureReason && (
+                            <p className="mt-0.5 text-red-700">{payment.failureReason}</p>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-500">
+                          {formatDate(payment.createdAt)}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(payment.status)}`}>
+                            {payment.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredPayments.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No matching payments.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "unlocks" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Advertiser</th>
+                      <th className="px-3 py-3">Unlocked creator</th>
+                      <th className="px-5 py-3">Unlocked at</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {filteredUnlocks.map((unlock) => (
+                      <tr key={`${unlock.brandProfileId}-${unlock.creatorProfileId}`} className="hover:bg-stone-50/70">
+                        <td className="px-5 py-3.5">
+                          <p className="font-medium text-ink">{unlock.companyName}</p>
+                          <p className="text-xs text-stone-500">{unlock.advertiserEmail}</p>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <p className="font-medium text-ink">{unlock.creatorName}</p>
+                          <p className="text-xs text-stone-500">@{unlock.creatorUsername}</p>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-xs text-stone-500">
+                          {formatDate(unlock.unlockedAt)}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredUnlocks.length === 0 && (
+                      <tr>
+                        <td colSpan={3} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No matching unlocked creator records.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "advertisers" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Company</th>
+                      <th className="px-3 py-3">Email</th>
+                      <th className="px-3 py-3">Account ID</th>
+                      <th className="px-5 py-3">Registered</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {filteredAdvertisers.map((advertiser) => (
+                      <tr key={advertiser.brandProfileId} className="hover:bg-stone-50/70">
+                        <td className="px-5 py-3.5 font-medium text-ink">{advertiser.companyName}</td>
+                        <td className="px-3 py-3.5 text-xs text-stone-600">{advertiser.email}</td>
+                        <td className="px-3 py-3.5 font-mono text-xs text-stone-500">{advertiser.userId}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-xs text-stone-500">
+                          {formatDate(advertiser.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredAdvertisers.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No matching advertisers.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "audit" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Action</th>
+                      <th className="px-3 py-3">Actor</th>
+                      <th className="px-3 py-3">Audit reason</th>
+                      <th className="px-5 py-3">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {data.auditLogs.map((entry) => (
+                      <tr key={entry.id} className="hover:bg-stone-50/70">
+                        <td className="px-5 py-3.5 font-medium capitalize text-ink">{entry.action}</td>
+                        <td className="px-3 py-3.5 text-xs text-stone-600">{entry.actorEmail}</td>
+                        <td className="px-3 py-3.5 text-xs text-stone-700">{entry.reason}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-xs text-stone-500">
+                          {formatDate(entry.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                    {data.auditLogs.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No subscription audit records yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      ) : null}
+    </div>
   );
 }

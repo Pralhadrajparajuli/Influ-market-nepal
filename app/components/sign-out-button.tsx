@@ -1,9 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { LogOut } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
-export default function SignOutButton() {
+type SignOutButtonProps = {
+  variant?: "dark" | "light";
+  className?: string;
+};
+
+export default function SignOutButton({
+  variant = "dark",
+  className = "",
+}: SignOutButtonProps) {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -25,18 +34,26 @@ export default function SignOutButton() {
     }
   }
 
+  const toneClasses = variant === "light"
+    ? "border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:bg-stone-50 hover:text-ink"
+    : "border-white/15 bg-white/10 text-white hover:bg-white/15";
+
   return (
     <div className="flex flex-col items-end gap-1">
       <button
-        className="inline-flex min-h-10 items-center justify-center rounded-md border border-white/20 bg-white/10 px-3 text-[9px] font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-60"
+        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${toneClasses} ${className}`}
         type="button"
         disabled={isSigningOut}
         onClick={() => void handleSignOut()}
       >
-        {isSigningOut ? "Signing out..." : "Sign out"}
+        <LogOut size={14} aria-hidden="true" />
+        <span>{isSigningOut ? "Signing out..." : "Sign out"}</span>
       </button>
       {errorMessage && (
-        <p className="max-w-56 text-right text-[9px] leading-4 text-red-200" role="alert">
+        <p
+          className={`max-w-56 text-right text-xs leading-4 ${variant === "light" ? "text-red-700" : "text-red-200"}`}
+          role="alert"
+        >
           {errorMessage}
         </p>
       )}

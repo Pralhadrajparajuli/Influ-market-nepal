@@ -5,11 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
-  Check,
-  Filter,
+  CheckCircle2,
   LockKeyhole,
+  RotateCcw,
   Search,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { z } from "zod";
@@ -21,8 +20,7 @@ import {
   getFollowerMetricLabel,
 } from "@/lib/social-metrics";
 import { creatorPlatforms, type CreatorProfile } from "./creator-profile-data";
-import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
-import { formControlClassName } from "./tailwind-classes";
+import SocialPlatformLogo from "./social-platform-logo";
 
 const socialMetricsSchema = z.object({
   followerCount: z.number().nullable().optional(),
@@ -80,6 +78,9 @@ type CreatorCard = CreatorProfile & {
   averageLikesPerPost: number | null;
   engagementRate: number | null;
 };
+
+const filterControlClassName =
+  "h-10 w-full rounded-lg border border-stone-200 bg-white px-3 text-[13px] text-ink placeholder:text-stone-400 transition focus:border-[#14231a] focus:outline-none focus:ring-2 focus:ring-[#14231a]/10";
 
 export default function CreatorMarketplace() {
   const [databaseCreators, setDatabaseCreators] = useState<CreatorCard[]>([]);
@@ -211,6 +212,7 @@ export default function CreatorMarketplace() {
       return matchesQuery && matchesCategory && matchesPlatform && matchesFollowers;
     });
   }, [contentCategory, creators, minimumFollowers, platform, query]);
+
   const lockedCreators = useMemo(
     () => creators.filter((creator) => !creator.hasAccess),
     [creators],
@@ -224,324 +226,392 @@ export default function CreatorMarketplace() {
     [lockedCreators],
   );
   const showExploreMoreCard = creators.length > 0 && (!hasPackage || lockedCreators.length > 0);
+  const hasActiveFilters =
+    Boolean(query) ||
+    contentCategory !== "All categories" ||
+    platform !== "All platforms" ||
+    minimumFollowers !== "0";
 
   return (
-    <section className="mt-7 rounded-2xl border border-stone-200 bg-gradient-to-b from-white to-[#fbfcf8] p-5 shadow-[0_20px_55px_rgba(38,42,32,.08)] sm:p-7" aria-label="Creator discovery">
+    <section className="space-y-6" aria-label="Creator discovery">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="inline-flex items-center gap-2 rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
-            <Sparkles size={13} aria-hidden="true" /> CREATOR DISCOVERY
-          </p>
-          <p className="mt-2 max-w-[620px] text-[11px] leading-6 text-stone-500">
-            Find creators by category, platform, and audience size. Two eligible profiles rotate into free access each day; packages unlock additional profiles without using free-access slots.
+          <h1 className="font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
+            Discover creators
+          </h1>
+          <p className="mt-1 max-w-[640px] text-sm text-stone-500">
+            Filter available creators by category, platform, and audience reach. {FREE_CREATOR_PROFILE_LIMIT} profiles rotate into free access daily.
           </p>
         </div>
-        <span className={`inline-flex w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-[9px] font-bold ${hasPackage ? "border-green-200 bg-green-50 text-green-900" : "border-[#eedcae] bg-[#fff9e9] text-[#805d19]"}`}>
-          {hasPackage ? <Check size={13} aria-hidden="true" /> : <LockKeyhole size={13} aria-hidden="true" />}
-          {hasPackage ? `${activeSubscription?.packageName ?? "Package"} access active` : `Up to ${FREE_CREATOR_PROFILE_LIMIT} free profiles`}
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium ${
+              hasPackage
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-stone-200 bg-white text-stone-700"
+            }`}
+          >
+            {hasPackage ? <CheckCircle2 size={14} aria-hidden="true" /> : <LockKeyhole size={14} aria-hidden="true" />}
+            {hasPackage
+              ? `${activeSubscription?.packageName ?? "Package"} · ${remainingUnlocks} of ${activeSubscription?.profileLimit ?? 0} unlocks left`
+              : `${FREE_CREATOR_PROFILE_LIMIT} free profiles daily`}
+          </span>
+          <Link
+            href="/brand/dashboard/subscriptions#package-access"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
+          >
+            {hasPackage ? "Manage plan" : "View plans"}
+            <ArrowUpRight size={13} aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       {activeSubscription && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-[10px] text-green-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-[13px] text-stone-600 shadow-[0_1px_2px_rgba(16,24,18,0.03)]">
           <span>
-            <strong>{activeSubscription.packageName}</strong> access is active until{" "}
-            {new Date(activeSubscription.expiresAt).toLocaleString()}.
+            <strong className="font-semibold text-ink">{activeSubscription.packageName}</strong> package active until{" "}
+            <span className="tabular-nums text-ink">{new Date(activeSubscription.expiresAt).toLocaleDateString()}</span>.
           </span>
-          <span className="font-semibold">
-            {activeSubscription.unlockedProfileCount} / {activeSubscription.profileLimit} new profiles unlocked
+          <span className="font-medium tabular-nums text-ink">
+            {activeSubscription.unlockedProfileCount} / {activeSubscription.profileLimit} additional unlocks used
           </span>
         </div>
       )}
 
-      <div className="mt-6 grid gap-3 rounded-2xl border border-[#e3e8dc] bg-[#f6f9f2] p-4 md:grid-cols-2 xl:grid-cols-4">
-        <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
-          Search
-          <span className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={14} aria-hidden="true" />
-            <input
-              className={`${formControlClassName} pl-10 font-normal`}
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Name, category, location"
-            />
-          </span>
-        </label>
-        <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
-          Content category
-          <select className={`${formControlClassName} font-normal`} value={contentCategory} onChange={(event) => setContentCategory(event.target.value)}>
-            {contentCategories.map((option) => <option key={option}>{option}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
-          Platform
-          <select className={`${formControlClassName} font-normal`} value={platform} onChange={(event) => setPlatform(event.target.value)}>
-            {platforms.map((option) => <option key={option}>{option}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-2 text-[9px] font-bold text-stone-600">
-          Minimum followers
-          <select className={`${formControlClassName} font-normal`} value={minimumFollowers} onChange={(event) => setMinimumFollowers(event.target.value)}>
-            <option value="0">Any audience size</option>
-            <option value="50000">50K+</option>
-            <option value="100000">100K+</option>
-            <option value="150000">150K+</option>
-            <option value="200000">200K+</option>
-          </select>
-        </label>
+      <div className="rounded-xl border border-stone-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-stone-600">Search</span>
+            <span className="relative block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={15} aria-hidden="true" />
+              <input
+                className={`${filterControlClassName} pl-9`}
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Name, category, or location"
+              />
+            </span>
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-stone-600">Content category</span>
+            <select
+              className={filterControlClassName}
+              value={contentCategory}
+              onChange={(event) => setContentCategory(event.target.value)}
+            >
+              {contentCategories.map((option) => <option key={option}>{option}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-stone-600">Platform</span>
+            <select
+              className={filterControlClassName}
+              value={platform}
+              onChange={(event) => setPlatform(event.target.value)}
+            >
+              {platforms.map((option) => <option key={option}>{option}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-stone-600">Minimum followers</span>
+            <select
+              className={filterControlClassName}
+              value={minimumFollowers}
+              onChange={(event) => setMinimumFollowers(event.target.value)}
+            >
+              <option value="0">Any audience size</option>
+              <option value="50000">50K+</option>
+              <option value="100000">100K+</option>
+              <option value="150000">150K+</option>
+              <option value="200000">200K+</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-3 text-xs text-stone-500">
+          <p className="tabular-nums">
+            Showing <span className="font-semibold text-ink">{filteredCreators.length}</span> visible{" "}
+            {filteredCreators.length === 1 ? "creator" : "creators"}
+            {lockedCreators.length > 0 ? ` · ${lockedCreators.length} locked` : ""}
+          </p>
+          {hasActiveFilters && (
+            <button
+              className="inline-flex items-center gap-1.5 font-medium text-[#14231a] hover:underline"
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setContentCategory("All categories");
+                setPlatform("All platforms");
+                setMinimumFollowers("0");
+              }}
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              Reset filters
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-[9px] text-stone-500">
-          <Filter size={13} aria-hidden="true" /> {filteredCreators.length} visible match
-          {lockedCreators.length > 0 ? ` · ${lockedCreators.length} locked` : ""}
+      {notice && (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-950" role="status">
+          {notice}
         </p>
-        {(query || contentCategory !== "All categories" || platform !== "All platforms" || minimumFollowers !== "0") && (
-          <button className="text-[9px] font-bold text-green-900 underline underline-offset-4" type="button" onClick={() => {
-            setQuery("");
-            setContentCategory("All categories");
-            setPlatform("All platforms");
-            setMinimumFollowers("0");
-          }}>
-            Clear filters
-          </button>
-        )}
-      </div>
+      )}
 
       {isLoadingCreators ? (
-        <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500" role="status">
-          Loading creator profiles…
-        </p>
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading creator profiles">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="h-[390px] animate-pulse rounded-xl border border-stone-200 bg-white p-4">
+              <div className="h-44 rounded-lg bg-stone-100" />
+              <div className="mt-4 h-5 w-2/3 rounded bg-stone-100" />
+              <div className="mt-2 h-4 w-1/3 rounded bg-stone-100" />
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <div className="h-14 rounded-lg bg-stone-100" />
+                <div className="h-14 rounded-lg bg-stone-100" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : filteredCreators.length > 0 || showExploreMoreCard ? (
-        <>
-        {filteredCreators.length === 0 && creators.length > 0 && (
-          <p className="mt-4 rounded-lg border border-stone-200 bg-stone-50 p-4 text-center text-[10px] text-stone-500">
-            No visible creators match these filters.
-          </p>
-        )}
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredCreators.map((creator) => {
-            const preferredPlatform = selectedPlatforms[creator.username];
-            const activeAccount =
-              creator.socialAccounts.find((account) => account.platform === preferredPlatform) ??
-              (platform !== "All platforms"
-                ? creator.socialAccounts.find((account) => account.platform === platform)
-                : undefined) ??
-              creator.socialAccounts[0];
-            const activeMetrics = activeAccount?.metrics;
-            const activeRating = getEngagementRating(activeMetrics?.engagementRate);
-            const activePillClass =
-              activeRating?.tone === "excellent"
-                ? "bg-[#14251b] text-lime"
-                : activeRating?.tone === "good"
-                  ? "bg-[#e3f0d3] text-green-950"
-                  : activeRating?.tone === "average"
-                    ? "bg-stone-200 text-stone-700"
-                    : "bg-amber-100 text-amber-900";
+        <div className="space-y-4">
+          {filteredCreators.length === 0 && creators.length > 0 && (
+            <p className="rounded-xl border border-stone-200 bg-white px-4 py-3.5 text-[13px] text-stone-600">
+              No visible creators match these filters. Try clearing filters or explore more creators below.
+            </p>
+          )}
 
-            return (
-              <article key={creator.username} className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(38,42,32,.12)]">
-                <div className="relative h-[170px] overflow-hidden bg-stone-100">
-                  {creator.profilePicture ? (
-                    <div className="absolute inset-0">
-                      <Image
-                        src={creator.profilePicture}
-                        alt={`${creator.displayName} profile picture`}
-                        fill
-                        sizes="(max-width: 768px) 100vw, 33vw"
-                        unoptimized
-                        className="object-cover object-center"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[rgba(21,22,25,.72)]"
-                      />
-                    </div>
-                  ) : (
-                    <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-stone-100 to-stone-200">
-                      <span className="grid size-16 place-items-center rounded-full border border-stone-300 bg-white text-stone-400">
-                        <Users size={22} aria-hidden="true" />
-                      </span>
-                    </div>
-                  )}
-                  <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1 text-[8px] font-bold text-ink backdrop-blur">
-                    {creator.contentCategory}
-                  </span>
-                  {creator.isFreeAccess && (
-                    <span className="absolute right-3 top-3 rounded-full bg-lime px-2.5 py-1 text-[8px] font-bold text-[#14231a]">
-                      FREE
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {filteredCreators.map((creator) => {
+              const preferredPlatform = selectedPlatforms[creator.username];
+              const activeAccount =
+                creator.socialAccounts.find((account) => account.platform === preferredPlatform) ??
+                (platform !== "All platforms"
+                  ? creator.socialAccounts.find((account) => account.platform === platform)
+                  : undefined) ??
+                creator.socialAccounts[0];
+              const activeMetrics = activeAccount?.metrics;
+              const activeRating = getEngagementRating(activeMetrics?.engagementRate);
+              const activePillClass =
+                activeRating?.tone === "excellent"
+                  ? "bg-emerald-100 text-emerald-900"
+                  : activeRating?.tone === "good"
+                    ? "bg-[#edf4df] text-[#14231a]"
+                    : activeRating?.tone === "average"
+                      ? "bg-stone-200 text-stone-700"
+                      : "bg-amber-100 text-amber-900";
+
+              return (
+                <article
+                  key={creator.username}
+                  className="flex flex-col overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)] transition hover:border-stone-300 hover:shadow-sm"
+                >
+                  <div className="relative h-48 overflow-hidden bg-stone-100">
+                    {creator.profilePicture ? (
+                      <>
+                        <Image
+                          src={creator.profilePicture}
+                          alt={`${creator.displayName} profile picture`}
+                          fill
+                          sizes="(max-width: 768px) 100vw, 33vw"
+                          unoptimized
+                          className="object-cover object-center"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-transparent"
+                        />
+                      </>
+                    ) : (
+                      <div className="grid h-full w-full place-items-center bg-stone-100">
+                        <span className="grid size-14 place-items-center rounded-full border border-stone-200 bg-white text-stone-400">
+                          <Users size={22} aria-hidden="true" />
+                        </span>
+                      </div>
+                    )}
+                    <span className="absolute bottom-3 left-3 rounded-md bg-white/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-xs">
+                      {creator.contentCategory}
                     </span>
-                  )}
-                </div>
-                <div className="flex flex-1 flex-col p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="truncate font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
-                        {creator.displayName}
-                      </h3>
-                      <p className="mt-1 truncate text-[9px] text-stone-500">{creator.location}</p>
-                    </div>
+                    {creator.isFreeAccess && (
+                      <span className="absolute right-3 top-3 rounded-md bg-[#14231a]/90 px-2 py-1 text-[11px] font-medium text-lime">
+                        Free daily
+                      </span>
+                    )}
                   </div>
 
-                  {creator.socialAccounts.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={`Social media platforms for ${creator.displayName}`}>
-                      {creator.socialAccounts.map((account) => {
-                        const isSelected = activeAccount?.platform === account.platform;
-                        return (
-                          <button
-                            key={`${creator.username}-${account.platform}`}
-                            type="button"
-                            role="tab"
-                            aria-selected={isSelected}
-                            onClick={() =>
-                              setSelectedPlatforms((current) => ({
-                                ...current,
-                                [creator.username]: account.platform,
-                              }))
-                            }
-                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-[9px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14251b] ${
-                              isSelected
-                                ? "border-[#14251b] bg-[#14251b] text-white shadow-xs"
-                                : "border-stone-200 bg-[#fafbf8] text-stone-700 hover:border-stone-300 hover:bg-stone-100"
-                            }`}
-                          >
-                            <SocialPlatformLogo platform={account.platform} size="sm" />
-                            <span>{account.platform}</span>
-                          </button>
-                        );
-                      })}
+                  <div className="flex flex-1 flex-col p-5">
+                    <div className="min-w-0">
+                      <h2 className="truncate font-display text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                        {creator.displayName}
+                      </h2>
+                      <p className="mt-0.5 truncate text-[13px] text-stone-500">{creator.location}</p>
                     </div>
-                  )}
 
-                  {activeAccount && (
-                    <div
-                      role="tabpanel"
-                      aria-label={`${activeAccount.platform} metrics for ${creator.displayName}`}
-                      className="relative mt-3 overflow-hidden rounded-xl border border-[#e3e8dc] bg-[#f7faf4] p-2.5"
-                    >
+                    {creator.socialAccounts.length > 0 && (
                       <div
-                        aria-hidden="true"
-                        className={`absolute inset-x-0 top-0 h-[2px] ${getPlatformAccentBarClass(activeAccount.platform)}`}
-                      />
-                      <div className="mb-2 flex items-center justify-between gap-2 px-0.5 pt-0.5">
-                        <span className="text-[9px] font-bold text-ink">{activeAccount.platform}</span>
-                        {activeAccount.handle && (
-                          <span className="truncate text-[9px] text-stone-500">{activeAccount.handle}</span>
-                        )}
+                        className="mt-3.5 flex flex-wrap items-center gap-1.5"
+                        role="tablist"
+                        aria-label={`Social media platforms for ${creator.displayName}`}
+                      >
+                        {creator.socialAccounts.map((account) => {
+                          const isSelected = activeAccount?.platform === account.platform;
+                          return (
+                            <button
+                              key={`${creator.username}-${account.platform}`}
+                              type="button"
+                              role="tab"
+                              aria-selected={isSelected}
+                              onClick={() =>
+                                setSelectedPlatforms((current) => ({
+                                  ...current,
+                                  [creator.username]: account.platform,
+                                }))
+                              }
+                              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14231a] ${
+                                isSelected
+                                  ? "border-[#14231a] bg-[#14231a] text-white"
+                                  : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-stone-100"
+                              }`}
+                            >
+                              <SocialPlatformLogo platform={account.platform} size="xs" />
+                              <span>{account.platform}</span>
+                            </button>
+                          );
+                        })}
                       </div>
-                      <dl className="grid grid-cols-2 gap-2">
-                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
-                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">
-                            {getFollowerMetricLabel(activeAccount.platform).toUpperCase()}
-                          </dt>
-                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
-                            {activeMetrics?.followerCount !== null && activeMetrics?.followerCount !== undefined
-                              ? formatCompactCount(activeMetrics.followerCount)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
-                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">AVG. VIEWS</dt>
-                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
-                            {activeMetrics?.averageViews !== null && activeMetrics?.averageViews !== undefined
-                              ? formatCompactCount(activeMetrics.averageViews)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
-                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">AVG. LIKES</dt>
-                          <dd className="mt-0.5 font-display text-[13px] font-bold text-ink">
-                            {activeMetrics?.averageLikes !== null && activeMetrics?.averageLikes !== undefined
-                              ? formatCompactCount(activeMetrics.averageLikes)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-white px-2.5 py-2 shadow-2xs">
-                          <dt className="text-[8px] font-bold tracking-wide text-stone-400">ENGAGEMENT</dt>
-                          <dd className="mt-0.5 flex flex-wrap items-center gap-1 font-display text-[13px] font-bold text-ink">
-                            <span>
-                              {activeMetrics?.engagementRate !== null && activeMetrics?.engagementRate !== undefined
-                                ? formatMetricPercent(activeMetrics.engagementRate)
-                                : "—"}
-                            </span>
-                            {activeRating && (
-                              <span className={`rounded-full px-1.5 py-0.5 font-sans text-[7px] font-bold ${activePillClass}`}>
-                                {activeRating.label}
-                              </span>
-                            )}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  )}
+                    )}
 
-                  <div className="mt-auto pt-4">
-                    <Link className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900" href={`/influencers/${encodeURIComponent(creator.username)}`}>
-                      View creator profile <ArrowUpRight size={13} aria-hidden="true" />
-                    </Link>
+                    {activeAccount && (
+                      <div
+                        role="tabpanel"
+                        aria-label={`${activeAccount.platform} metrics for ${creator.displayName}`}
+                        className="mt-3.5 rounded-lg border border-stone-200/80 bg-[#f9faf8] p-3"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-ink">{activeAccount.platform}</span>
+                          {activeAccount.handle && (
+                            <span className="truncate text-stone-500">{activeAccount.handle}</span>
+                          )}
+                        </div>
+                        <dl className="grid grid-cols-2 gap-2">
+                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                            <dt className="text-[11px] font-medium text-stone-500">
+                              {getFollowerMetricLabel(activeAccount.platform)}
+                            </dt>
+                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                              {activeMetrics?.followerCount !== null && activeMetrics?.followerCount !== undefined
+                                ? formatCompactCount(activeMetrics.followerCount)
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                            <dt className="text-[11px] font-medium text-stone-500">Avg. views</dt>
+                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                              {activeMetrics?.averageViews !== null && activeMetrics?.averageViews !== undefined
+                                ? formatCompactCount(activeMetrics.averageViews)
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                            <dt className="text-[11px] font-medium text-stone-500">Avg. likes</dt>
+                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                              {activeMetrics?.averageLikes !== null && activeMetrics?.averageLikes !== undefined
+                                ? formatCompactCount(activeMetrics.averageLikes)
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                            <dt className="text-[11px] font-medium text-stone-500">Engagement</dt>
+                            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-display text-sm font-semibold tabular-nums text-ink">
+                              <span>
+                                {activeMetrics?.engagementRate !== null && activeMetrics?.engagementRate !== undefined
+                                  ? formatMetricPercent(activeMetrics.engagementRate)
+                                  : "—"}
+                              </span>
+                              {activeRating && (
+                                <span className={`rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold ${activePillClass}`}>
+                                  {activeRating.label}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    )}
+
+                    <div className="mt-auto pt-4">
+                      <Link
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+                        href={`/influencers/${encodeURIComponent(creator.username)}`}
+                      >
+                        View profile <ArrowUpRight size={14} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            {showExploreMoreCard && (
+              <article className="flex flex-col overflow-hidden rounded-xl border border-dashed border-stone-300 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.03)] transition hover:border-stone-400">
+                <div className="relative grid h-48 place-items-center bg-[#f4f6f1]">
+                  <span className="grid size-14 place-items-center rounded-full border border-stone-200 bg-white text-[#14231a] shadow-xs">
+                    <LockKeyhole size={21} aria-hidden="true" />
+                  </span>
+                  <span className="absolute right-3 top-3 rounded-md border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-600">
+                    {canUnlockMore && nextUnlockableCreator ? `${remainingUnlocks} left` : "Package required"}
+                  </span>
+                </div>
+                <div className="flex flex-1 flex-col p-5">
+                  <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                    Explore more influencers
+                  </h2>
+                  <p className="mt-2 text-[13px] leading-6 text-stone-600">
+                    {canUnlockMore && nextUnlockableCreator
+                      ? `Use 1 of your ${remainingUnlocks} remaining profile ${remainingUnlocks === 1 ? "unlock" : "unlocks"} in ${activeSubscription?.packageName ?? "your package"} to view another creator.`
+                      : hasPackage
+                        ? "Your current package unlock limit is used. Buy a package to explore more influencers."
+                        : "To explore more influencers, buy a package."}
+                  </p>
+                  <div className="mt-auto pt-5">
+                    {canUnlockMore && nextUnlockableCreator ? (
+                      <button
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:opacity-60"
+                        type="button"
+                        disabled={unlockingCreatorId !== null}
+                        onClick={() => void unlockCreatorProfile(nextUnlockableCreator.profileId)}
+                      >
+                        <LockKeyhole size={14} aria-hidden="true" />
+                        {unlockingCreatorId === nextUnlockableCreator.profileId ? "Unlocking..." : "Unlock an influencer"}
+                      </button>
+                    ) : (
+                      <Link
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+                        href="/brand/dashboard/subscriptions#package-access"
+                      >
+                        Buy a package <ArrowUpRight size={14} aria-hidden="true" />
+                      </Link>
+                    )}
                   </div>
                 </div>
               </article>
-            );
-          })}
-
-          {showExploreMoreCard && (
-            <article className="flex flex-col overflow-hidden rounded-xl border border-dashed border-[#b9c8ab] bg-gradient-to-b from-[#fbfdf8] to-[#f3f7ec] transition duration-200 hover:-translate-y-1 hover:border-green-800 hover:shadow-[0_18px_38px_rgba(38,42,32,.10)]">
-              <div className="relative grid h-[170px] place-items-center overflow-hidden bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219]">
-                <span className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-lime/20 blur-2xl" aria-hidden="true" />
-                <span className="relative grid size-16 place-items-center rounded-full border border-lime/30 bg-white/10 text-lime shadow-sm">
-                  <LockKeyhole size={22} aria-hidden="true" />
-                </span>
-                <span className="absolute right-3 top-3 rounded-full border border-lime/30 bg-white/10 px-2.5 py-1 text-[8px] font-bold text-lime">
-                  {canUnlockMore && nextUnlockableCreator ? `${remainingUnlocks} LEFT` : "PACKAGE"}
-                </span>
-              </div>
-              <div className="flex flex-1 flex-col p-4">
-                <h3 className="font-display text-[17px] font-semibold tracking-[-.5px] text-ink">
-                  Explore more influencers
-                </h3>
-                <p className="mt-2 text-[10px] leading-5 text-stone-600">
-                  {canUnlockMore && nextUnlockableCreator
-                    ? `Use 1 of your ${remainingUnlocks} remaining profile ${remainingUnlocks === 1 ? "unlock" : "unlocks"} in ${activeSubscription?.packageName ?? "your package"} to reveal another influencer.`
-                    : hasPackage
-                      ? "Your current package unlock limit is used. Buy a package to explore more influencers."
-                      : "To explore more influencers, buy a package."}
-                </p>
-                <div className="mt-auto pt-4">
-                  {canUnlockMore && nextUnlockableCreator ? (
-                    <button
-                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
-                      type="button"
-                      disabled={unlockingCreatorId !== null}
-                      onClick={() => void unlockCreatorProfile(nextUnlockableCreator.profileId)}
-                    >
-                      <LockKeyhole size={13} aria-hidden="true" />
-                      {unlockingCreatorId === nextUnlockableCreator.profileId ? "Unlocking…" : "Unlock an influencer"}
-                    </button>
-                  ) : (
-                    <Link
-                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14251b] px-3.5 text-[10px] font-bold text-white transition hover:bg-green-900"
-                      href="/brand/dashboard/subscriptions#package-access"
-                    >
-                      Buy a package <ArrowUpRight size={13} aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </div>
-            </article>
-          )}
+            )}
+          </div>
         </div>
-        </>
       ) : (
-        <p className="mt-4 rounded border border-stone-200 bg-stone-50 p-5 text-center text-[10px] text-stone-500">
-          {creators.length === 0
-            ? "No public creator profiles are available yet. Influencers must complete a profile and make it public to appear here."
-            : "No creators match these filters. Try widening your search."}
-        </p>
+        <div className="rounded-xl border border-stone-200 bg-white px-5 py-12 text-center">
+          <Users size={24} className="mx-auto text-stone-300" aria-hidden="true" />
+          <p className="mt-3 text-sm font-medium text-ink">
+            {creators.length === 0 ? "No public creator profiles yet" : "No creators match these filters"}
+          </p>
+          <p className="mt-1 text-xs text-stone-500">
+            {creators.length === 0
+              ? "Influencers must complete a profile and make it public to appear here."
+              : "Try widening your search criteria or resetting filters."}
+          </p>
+        </div>
       )}
-
-      {notice && <p className="mt-4 rounded border border-lime-strong bg-lime/15 px-3 py-2 text-[10px] text-green-900" role="status">{notice}</p>}
     </section>
   );
 }

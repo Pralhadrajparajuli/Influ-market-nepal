@@ -49,7 +49,7 @@ Keep actual credentials in `.env.local`; never add them to source control or pas
 
 1. Apply migrations with `npm run db:migrate`; migration 0009 preserves existing user IDs while moving legacy creator/brand values into the `accountType` column. Migration 0010 initializes package availability controls, and migration 0011 adds editable package values and purchase-time billing snapshots.
 2. Set `INITIAL_ADMIN_EMAIL` and a strong `INITIAL_ADMIN_PASSWORD` in private environment configuration; optionally set `INITIAL_ADMIN_NAME`. No website sign-up or email verification is needed for a newly created admin account.
-3. Run `npm run db:seed-admin` against the intended database. The script creates a standalone admin account and stores the password using Better Auth's password hashing. If the email already belongs to a verified account, that account is promoted instead; an existing unverified account is not taken over.
+3. Run `npm run db:seed-admin` against the intended database. The script creates a standalone admin account and stores the password using Better Auth's password hashing. If the email already belongs to a verified account, that account is promoted instead (and if `INITIAL_ADMIN_PASSWORD` is set, adds or syncs its email/password credential); an existing unverified account is not taken over.
 4. Sign in at `/login/admin` with the administrator email and password. Remove all `INITIAL_ADMIN_*` values from the runtime environment after provisioning.
 
 ## eSewa sandbox and production configuration

@@ -1,10 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Mail,
+  RefreshCw,
+  Search,
+  Settings,
+  Users,
+} from "lucide-react";
 import { z } from "zod";
-import SignOutButton from "./sign-out-button";
 
 const socialAccountSchema = z.object({
   creatorProfileId: z.string(),
@@ -105,6 +113,8 @@ type AdminUser = z.infer<typeof userSchema>;
 type Overview = z.infer<typeof overviewSchema>;
 type AdminNotification = z.infer<typeof notificationsResponseSchema>["notifications"][number];
 type PackageValues = Pick<Overview["packages"][number], "amount" | "durationDays" | "profileLimit">;
+type AdminTab = "overview" | "users" | "packages" | "emails" | "activity";
+type UserFilter = "all" | "INFLUENCER" | "ADVERTISER" | "suspended";
 
 async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, { cache: "no-store", ...init });
@@ -119,14 +129,34 @@ async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
 }
 
 function formatDate(value: string) {
-  return new Date(value).toLocaleString();
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
 }
 
 function formatAction(action: string) {
-  return action.replaceAll("_", " ");
+  const text = action.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function formatDetailEntries(details: Record<string, unknown>) {
+  return Object.entries(details).map(([key, value]) => ({
+    key: key.replace(/([A-Z])/g, " $1").toLowerCase(),
+    value: typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+      ? String(value)
+      : JSON.stringify(value),
+  }));
+}
+
+function emailStatusBadge(status: string) {
+  if (status === "sent") return "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80";
+  if (status === "failed") return "bg-red-50 text-red-700 ring-1 ring-red-200/80";
+  return "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80";
 }
 
 export default function AdminDashboard() {
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [activities, setActivities] = useState<z.infer<typeof activitySchema>[]>([]);
@@ -135,7 +165,11 @@ export default function AdminDashboard() {
   const [hasMoreUsers, setHasMoreUsers] = useState(false);
   const [nextUserOffset, setNextUserOffset] = useState(0);
   const [query, setQuery] = useState("");
+  const [userFilter, setUserFilter] = useState<UserFilter>("all");
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [pendingStatusChange, setPendingStatusChange] = useState<{ account: AdminUser; nextStatus: "active" | "suspended" } | null>(null);
   const [error, setError] = useState("");
+  const [successNotice, setSuccessNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMoreUsers, setLoadingMoreUsers] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -200,28 +234,39 @@ export default function AdminDashboard() {
 
   const filteredUsers = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) return users;
-    return users.filter((account) => [
-      account.name,
-      account.email,
-      account.creatorUsername ?? "",
-      account.companyName ?? "",
-      account.creatorLocation ?? "",
-      account.advertiserLocation ?? "",
-    ].some((value) => value.toLowerCase().includes(normalizedQuery)));
-  }, [query, users]);
+    return users.filter((account) => {
+      if (userFilter === "suspended" && account.status !== "suspended") return false;
+      if ((userFilter === "INFLUENCER" || userFilter === "ADVERTISER") && account.accountType !== userFilter) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return [
+        account.name,
+        account.email,
+        account.creatorUsername ?? "",
+        account.companyName ?? "",
+        account.creatorLocation ?? "",
+        account.advertiserLocation ?? "",
+      ].some((value) => value.toLowerCase().includes(normalizedQuery));
+    });
+  }, [query, userFilter, users]);
 
-  async function updateUserStatus(account: AdminUser) {
-    const status = account.status === "active" ? "suspended" : "active";
-    if (!window.confirm(`${status === "suspended" ? "Suspend" : "Reactivate"} ${account.email}?`)) return;
+  async function confirmUserStatusChange() {
+    if (!pendingStatusChange) return;
+    const { account, nextStatus } = pendingStatusChange;
     setBusyAction(account.id);
     setError("");
+    setSuccessNotice("");
     try {
       await fetchJson("/api/admin/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "set_status", userId: account.id, status }),
+        body: JSON.stringify({ action: "set_status", userId: account.id, status: nextStatus }),
       });
+      setPendingStatusChange(null);
+      setSuccessNotice(
+        `${account.email} has been ${nextStatus === "suspended" ? "suspended" : "reactivated"}.`,
+      );
       await loadData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The account status could not be updated.");
@@ -233,12 +278,14 @@ export default function AdminDashboard() {
   async function updatePackage(packageId: string, enabled: boolean) {
     setBusyAction(`package:${packageId}`);
     setError("");
+    setSuccessNotice("");
     try {
       await fetchJson("/api/admin/packages", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "set_enabled", packageId, enabled }),
       });
+      setSuccessNotice(`Package ${enabled ? "enabled" : "disabled"} for new checkouts.`);
       await loadData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The package availability could not be changed.");
@@ -266,12 +313,14 @@ export default function AdminDashboard() {
     }
     setBusyAction(`package-values:${packageId}`);
     setError("");
+    setSuccessNotice("");
     try {
       await fetchJson("/api/admin/packages", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "update_values", packageId, ...values }),
       });
+      setSuccessNotice("Package pricing and limits updated for future checkouts.");
       await loadData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The package settings could not be updated.");
@@ -297,6 +346,7 @@ export default function AdminDashboard() {
   async function updateRegistrationSetting(enabled: boolean) {
     setBusyAction("settings");
     setError("");
+    setSuccessNotice("");
     try {
       await fetchJson("/api/admin/settings", {
         method: "PATCH",
@@ -304,6 +354,7 @@ export default function AdminDashboard() {
         body: JSON.stringify({ registrationsEnabled: enabled }),
       });
       setRegistrationsEnabled(enabled);
+      setSuccessNotice(`Public registration ${enabled ? "enabled" : "paused"}.`);
       await loadData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The platform setting could not be updated.");
@@ -315,12 +366,14 @@ export default function AdminDashboard() {
   async function retryNotification(notificationId: string) {
     setBusyAction(notificationId);
     setError("");
+    setSuccessNotice("");
     try {
       await fetchJson("/api/admin/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "retry_email", notificationId }),
       });
+      setSuccessNotice("Email retry queued.");
       await loadData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The notification email could not be queued.");
@@ -329,278 +382,791 @@ export default function AdminDashboard() {
     }
   }
 
+  const failedEmailCount = useMemo(
+    () => notifications.filter((item) => item.emailStatus === "failed").length,
+    [notifications],
+  );
+
+  const tabs: Array<{ id: AdminTab; label: string; count?: number }> = [
+    { id: "overview", label: "Overview" },
+    { id: "users", label: "Users", count: overview?.metrics.users },
+    { id: "packages", label: "Packages & settings" },
+    { id: "emails", label: "Email delivery", count: failedEmailCount > 0 ? failedEmailCount : undefined },
+    { id: "activity", label: "Activity log", count: activities.length },
+  ];
+
   return (
-    <main className="min-h-svh bg-[#f5f7f2] px-4 py-8 sm:px-8">
-      <div className="mx-auto max-w-[1320px]">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 text-white sm:p-7">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-lime/25 bg-white/10 px-3 py-1.5 text-[9px] font-bold tracking-[1.4px] text-lime">
-              <ShieldCheck size={13} aria-hidden="true" /> ADMIN ONLY
-            </p>
-            <h1 className="mt-3 font-display text-[28px] font-semibold tracking-[-1px]">Platform administration</h1>
-            <p className="mt-1 text-[10px] text-white/65">Manage accounts, platform settings, packages, notifications, and subscription operations.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link className="inline-flex min-h-10 items-center rounded-md bg-lime px-3 text-[9px] font-bold text-[#14231a]" href="/admin/subscriptions">
-              Payments & subscriptions
-            </Link>
-            <SignOutButton />
-          </div>
-        </header>
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
+            Platform administration
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">
+            Manage user accounts, subscription packages, email delivery, and audit trails.
+          </p>
+        </div>
 
-        {error && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[10px] text-red-800" role="alert">{error}</p>}
-        {loading && !overview ? (
-          <p className="mt-5 rounded-lg border border-stone-200 bg-white p-5 text-[10px] text-stone-500" role="status">Loading administration data…</p>
-        ) : overview ? (
-          <>
-            <section className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Platform analytics">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3.5 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-60"
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden="true" />
+            Refresh
+          </button>
+          <Link
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#14231a] px-3.5 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+            href="/admin/subscriptions"
+          >
+            Subscriptions &amp; billing
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800" role="alert">
+          {error}
+        </p>
+      )}
+      {successNotice && (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-950" role="status">
+          {successNotice}
+        </p>
+      )}
+
+      {loading && !overview ? (
+        <div className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center text-sm text-stone-500" role="status">
+          Loading administration data...
+        </div>
+      ) : overview ? (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Platform analytics">
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Total accounts</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+                {overview.metrics.users.toLocaleString()}
+              </p>
+              <p className="mt-1.5 text-xs tabular-nums text-stone-500">
+                {overview.metrics.influencers} influencers · {overview.metrics.advertisers} advertisers
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Gross revenue</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+                NPR {overview.metrics.totalRevenue.toLocaleString("en-NP")}
+              </p>
+              <p className="mt-1.5 text-xs tabular-nums text-stone-500">
+                {overview.metrics.successfulPayments} verified eSewa payments
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Active subscriptions</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+                {overview.metrics.activeSubscriptions.toLocaleString()}
+              </p>
+              <p className="mt-1.5 text-xs tabular-nums text-stone-500">
+                {overview.metrics.expiredSubscriptions} expired
+              </p>
+            </article>
+
+            <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <p className="text-xs font-medium text-stone-500">Unique unlocks</p>
+              <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+                {overview.metrics.unlockedProfiles.toLocaleString()}
+              </p>
+              <p className="mt-1.5 text-xs tabular-nums text-stone-500">
+                {overview.metrics.suspendedUsers} suspended · {overview.metrics.queuedEmails} email retries
+              </p>
+            </article>
+          </section>
+
+          <div className="border-b border-stone-200">
+            <nav className="-mb-px flex gap-2 overflow-x-auto" aria-label="Admin sections" role="tablist">
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-[13px] font-medium transition ${
+                      isSelected
+                        ? "border-[#14231a] text-ink"
+                        : "border-transparent text-stone-500 hover:border-stone-300 hover:text-ink"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && (
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        tab.id === "emails" && failedEmailCount > 0
+                          ? "bg-red-100 text-red-800"
+                          : isSelected
+                            ? "bg-stone-200 text-ink"
+                            : "bg-stone-100 text-stone-600"
+                      }`}>
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {activeTab === "overview" && (
+            <div className="grid gap-6 lg:grid-cols-2">
               {[
-                ["Accounts", overview.metrics.users, `${overview.metrics.influencers} influencers · ${overview.metrics.advertisers} advertisers`],
-                ["Successful payments", overview.metrics.successfulPayments, `NPR ${overview.metrics.totalRevenue.toLocaleString("en-NP")} gross revenue`],
-                ["Subscriptions", overview.metrics.activeSubscriptions, `${overview.metrics.expiredSubscriptions} expired`],
-                ["Unique unlocks", overview.metrics.unlockedProfiles, `${overview.metrics.suspendedUsers} suspended · ${overview.metrics.queuedEmails} email retries queued`],
-              ].map(([label, value, note]) => (
-                <article className="rounded-xl border border-stone-200 bg-white p-4" key={String(label)}>
-                  <p className="text-[9px] font-bold tracking-wide text-stone-500">{label}</p>
-                  <p className="mt-2 font-display text-[26px] font-semibold text-ink">{Number(value).toLocaleString()}</p>
-                  <p className="mt-1 text-[9px] text-stone-500">{note}</p>
-                </article>
-              ))}
-            </section>
+                { title: "Creator categories", rows: overview.categoryReport },
+                { title: "Creator locations", rows: overview.locationReport },
+              ].map(({ title, rows }) => {
+                const maxCount = rows[0]?.count ?? 1;
+                return (
+                  <section
+                    key={title}
+                    className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]"
+                  >
+                    <h2 className="font-display text-base font-semibold text-ink">{title}</h2>
+                    {rows.length > 0 ? (
+                      <ul className="mt-4 space-y-3">
+                        {rows.slice(0, 10).map((row) => (
+                          <li key={row.name} className="space-y-1">
+                            <div className="flex items-center justify-between text-[13px]">
+                              <span className="font-medium text-ink">{row.name}</span>
+                              <span className="tabular-nums text-xs text-stone-500">{row.count}</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
+                              <div
+                                className="h-full rounded-full bg-[#14231a]"
+                                style={{ width: `${Math.max(8, Math.round((row.count / maxCount) * 100))}%` }}
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-4 text-[13px] text-stone-500">No public creator profiles yet.</p>
+                    )}
+                  </section>
+                );
+              })}
 
-            <section className="mt-5 grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-              <article className="rounded-xl border border-stone-200 bg-white p-5">
-                <h2 className="font-display text-[18px] font-semibold text-ink">Platform settings</h2>
-                <label className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-stone-100 bg-stone-50 p-3 text-[10px] font-semibold text-stone-700">
-                  <span>
-                    Public registration
-                    <span className="mt-1 block text-[9px] font-normal text-stone-500">When disabled, new email and Google accounts cannot be created.</span>
-                  </span>
-                  <input
-                    aria-label="Enable public registration"
-                    type="checkbox"
-                    checked={registrationsEnabled}
-                    disabled={busyAction !== null}
-                    onChange={(event) => void updateRegistrationSetting(event.target.checked)}
-                  />
-                </label>
-                <p className="mt-3 text-[9px] text-stone-500">{overview.metrics.admins} administrator account(s); admin roles are provisioned out of band.</p>
-              </article>
-
-              <article className="rounded-xl border border-stone-200 bg-white p-5">
-                <h2 className="font-display text-[18px] font-semibold text-ink">Subscription packages</h2>
-                <p className="mt-1 text-[9px] text-stone-500">Changes apply to new checkouts. Existing payments and subscriptions keep their original terms.</p>
-                <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                  {overview.packages.map((plan) => (
-                    <div className="rounded-lg border border-stone-100 bg-stone-50 p-3" key={plan.id}>
-                      <p className="text-[10px] font-bold text-ink">{plan.name}{plan.popular ? " · Popular" : ""}</p>
-                      <div className="mt-2 grid gap-2">
-                        <label className="text-[9px] font-medium text-stone-600">
-                          Price (NPR)
-                          <input
-                            aria-label={`${plan.name} price in NPR`}
-                            className="mt-1 min-h-8 w-full rounded border border-stone-300 bg-white px-2 text-[10px] text-ink"
-                            type="number"
-                            min={1}
-                            max={1_000_000}
-                            step={1}
-                            value={Number.isNaN(packageDrafts[plan.id]?.amount) ? "" : packageDrafts[plan.id]?.amount ?? plan.amount}
-                            disabled={busyAction !== null}
-                            onChange={(event) => updatePackageDraft(plan.id, "amount", event.currentTarget.valueAsNumber)}
-                          />
-                        </label>
-                        <label className="text-[9px] font-medium text-stone-600">
-                          Duration (days)
-                          <input
-                            aria-label={`${plan.name} duration in days`}
-                            className="mt-1 min-h-8 w-full rounded border border-stone-300 bg-white px-2 text-[10px] text-ink"
-                            type="number"
-                            min={1}
-                            max={3_650}
-                            step={1}
-                            value={Number.isNaN(packageDrafts[plan.id]?.durationDays) ? "" : packageDrafts[plan.id]?.durationDays ?? plan.durationDays}
-                            disabled={busyAction !== null}
-                            onChange={(event) => updatePackageDraft(plan.id, "durationDays", event.currentTarget.valueAsNumber)}
-                          />
-                        </label>
-                        <label className="text-[9px] font-medium text-stone-600">
-                          Additional profile unlocks
-                          <input
-                            aria-label={`${plan.name} additional profile unlock limit`}
-                            className="mt-1 min-h-8 w-full rounded border border-stone-300 bg-white px-2 text-[10px] text-ink"
-                            type="number"
-                            min={1}
-                            max={10_000}
-                            step={1}
-                            value={Number.isNaN(packageDrafts[plan.id]?.profileLimit) ? "" : packageDrafts[plan.id]?.profileLimit ?? plan.profileLimit}
-                            disabled={busyAction !== null}
-                            onChange={(event) => updatePackageDraft(plan.id, "profileLimit", event.currentTarget.valueAsNumber)}
-                          />
-                        </label>
-                      </div>
-                      <button
-                        className="mt-2 min-h-8 rounded bg-ink px-2.5 text-[8px] font-bold text-white disabled:opacity-50"
-                        type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => void savePackageValues(plan.id)}
-                      >
-                        Save package values
-                      </button>
-                      <button
-                        className="mt-2 min-h-8 rounded border border-stone-300 bg-white px-2.5 text-[8px] font-bold text-ink disabled:opacity-50"
-                        type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => void updatePackage(plan.id, !plan.enabled)}
-                      >
-                        {plan.enabled ? "Disable package" : "Enable package"}
-                      </button>
-                    </div>
-                  ))}
+              <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-base font-semibold text-ink">System controls &amp; plans</h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("packages")}
+                    className="text-xs font-medium text-[#14231a] underline underline-offset-4 hover:opacity-80"
+                  >
+                    Edit settings
+                  </button>
                 </div>
-              </article>
-            </section>
-
-            <section className="mt-5 grid gap-4 lg:grid-cols-2" aria-label="Influencer reports">
-              {[
-                ["Influencer categories", overview.categoryReport],
-                ["Influencer locations", overview.locationReport],
-              ].map(([title, rows]) => (
-                <article className="rounded-xl border border-stone-200 bg-white p-5" key={String(title)}>
-                  <h2 className="font-display text-[18px] font-semibold text-ink">{title as string}</h2>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(rows as Overview["categoryReport"]).slice(0, 20).map((row) => (
-                      <span className="rounded-full bg-stone-100 px-3 py-1.5 text-[9px] text-stone-700" key={row.name}>{row.name} · {row.count}</span>
-                    ))}
-                    {(rows as Overview["categoryReport"]).length === 0 && <span className="text-[9px] text-stone-500">No public profiles yet.</span>}
+                <div className="mt-4 space-y-3">
+                  <div className="flex items-center justify-between rounded-lg border border-stone-200/80 bg-[#fafaf8] px-4 py-3 text-[13px]">
+                    <span className="font-medium text-ink">Public registration</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      registrationsEnabled
+                        ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                        : "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80"
+                    }`}>
+                      {registrationsEnabled ? "Open" : "Paused"}
+                    </span>
                   </div>
-                </article>
-              ))}
-            </section>
-
-            <section className="mt-5 rounded-xl border border-stone-200 bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-[20px] font-semibold text-ink">User accounts ({users.length} loaded of {overview.metrics.users})</h2>
-                  <p className="mt-1 text-[9px] text-stone-500">Roles and account types are protected. Creators manage their own profile details.</p>
-                </div>
-                <input
-                  className="min-h-9 w-full max-w-[300px] rounded-md border border-stone-200 px-3 text-[10px]"
-                  aria-label="Search users"
-                  placeholder="Search name, email, username, location"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-              </div>
-              <div className="mt-4 space-y-3">
-                {filteredUsers.map((account) => (
-                  <article className="rounded-lg border border-stone-100 p-4" key={account.id}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[10px] font-bold text-ink">{account.name} · {account.email}</p>
-                        <p className="mt-1 text-[9px] text-stone-600">
-                          {account.role} · {account.accountType} · {account.status} · {account.emailVerified ? "verified" : "unverified"}
-                        </p>
-                        <p className="mt-1 text-[8px] text-stone-400">Registered {formatDate(account.createdAt)}</p>
-                      </div>
-                      {account.role === "USER" && (
-                        <button
-                          className={`min-h-8 rounded border px-3 text-[8px] font-bold disabled:opacity-50 ${account.status === "active" ? "border-red-200 text-red-800" : "border-green-200 text-green-800"}`}
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={() => void updateUserStatus(account)}
-                        >
-                          {busyAction === account.id ? "Saving…" : account.status === "active" ? "Suspend account" : "Reactivate account"}
-                        </button>
-                      )}
-                    </div>
-
-                    {account.accountType === "INFLUENCER" && account.creatorProfileId && (
-                      <div className="mt-3 grid gap-3 border-t border-stone-100 pt-3 lg:grid-cols-[1fr_1.2fr]">
+                  <div className="divide-y divide-stone-100 rounded-lg border border-stone-200/80">
+                    {overview.packages.map((plan) => (
+                      <div key={plan.id} className="flex items-center justify-between px-4 py-2.5 text-[13px]">
                         <div>
-                          <p className="text-[9px] font-bold text-ink">
-                            @{account.creatorUsername} · {account.creatorName} · {account.creatorPublic ? "Public" : "Private"}
-                          </p>
-                          <p className="mt-1 text-[9px] leading-5 text-stone-600">{account.creatorBio}</p>
-                          <p className="mt-1 text-[9px] text-stone-500">
-                            {account.creatorLocation ?? "Location not set"} · {account.creatorCategory ?? "Category not set"}
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {account.socialAccounts.map((social) => (
-                              <a
-                                className="rounded-full bg-stone-100 px-2.5 py-1 text-[8px] text-stone-700 underline"
-                                href={social.profileUrl}
-                                key={`${social.creatorProfileId}-${social.platform}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {social.platform}: @{social.handle}{social.isVisible ? "" : " · hidden"}
-                              </a>
-                            ))}
-                          </div>
+                          <span className="font-medium text-ink">{plan.name}</span>
+                          <span className="ml-2 text-xs text-stone-500">
+                            {plan.durationDays}d · {plan.profileLimit} unlocks
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-medium tabular-nums text-ink">NPR {plan.amount}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            plan.enabled ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-600"
+                          }`}>
+                            {plan.enabled ? "Active" : "Disabled"}
+                          </span>
                         </div>
                       </div>
-                    )}
-                    {account.accountType === "ADVERTISER" && account.advertiserProfileId && (
-                      <p className="mt-3 border-t border-stone-100 pt-3 text-[9px] text-stone-600">
-                        {account.companyName} · {account.industry} · {account.advertiserLocation}
-                      </p>
-                    )}
-                  </article>
-                ))}
-                {filteredUsers.length === 0 && <p className="py-4 text-center text-[10px] text-stone-500">No matching accounts.</p>}
-              </div>
-              {hasMoreUsers && (
-                <button
-                  className="mt-4 min-h-9 rounded-md border border-stone-300 px-4 text-[9px] font-bold text-ink disabled:opacity-50"
-                  type="button"
-                  disabled={loadingMoreUsers}
-                  onClick={() => void loadMoreUsers()}
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-base font-semibold text-ink">Recent admin activity</h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("activity")}
+                    className="text-xs font-medium text-[#14231a] underline underline-offset-4 hover:opacity-80"
+                  >
+                    View all
+                  </button>
+                </div>
+                {activities.length > 0 ? (
+                  <ul className="mt-4 divide-y divide-stone-100">
+                    {activities.slice(0, 5).map((entry) => (
+                      <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px]">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-ink">{formatAction(entry.action)}</p>
+                          <p className="truncate text-xs text-stone-500">
+                            {entry.actorEmail}{entry.targetUserEmail ? ` → ${entry.targetUserEmail}` : ""}
+                          </p>
+                        </div>
+                        <time className="shrink-0 text-xs tabular-nums text-stone-400" dateTime={entry.createdAt}>
+                          {formatDate(entry.createdAt)}
+                        </time>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-4 text-[13px] text-stone-500">No administrative actions recorded yet.</p>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === "users" && (
+            <section className="space-y-4">
+              {pendingStatusChange && (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-950"
+                  role="alertdialog"
+                  aria-label="Confirm account status change"
                 >
-                  {loadingMoreUsers ? "Loading accounts…" : "Load more accounts"}
-                </button>
+                  <div>
+                    <p className="font-semibold">
+                      {pendingStatusChange.nextStatus === "suspended" ? "Suspend" : "Reactivate"}{" "}
+                      {pendingStatusChange.account.email}?
+                    </p>
+                    <p className="text-xs text-amber-800">
+                      {pendingStatusChange.nextStatus === "suspended"
+                        ? "This immediately revokes active sessions and prevents sign-in."
+                        : "This restores sign-in access for the account."}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void confirmUserStatusChange()}
+                      className={`h-8 rounded-lg px-3 text-xs font-medium text-white transition disabled:opacity-60 ${
+                        pendingStatusChange.nextStatus === "suspended"
+                          ? "bg-red-600 hover:bg-red-700"
+                          : "bg-[#14231a] hover:bg-[#1e3528]"
+                      }`}
+                    >
+                      {busyAction === pendingStatusChange.account.id ? "Saving..." : "Confirm"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => setPendingStatusChange(null)}
+                      className="h-8 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               )}
-            </section>
 
-            <section className="mt-5 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Notification delivery ({notifications.length})</h2>
-              <div className="mt-3 space-y-2">
-                {notifications.slice(0, 80).map((notification) => (
-                  <article className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-stone-100 p-3" key={notification.id}>
-                    <div>
-                      <p className="text-[9px] font-bold text-ink">{notification.title} · {notification.userEmail}</p>
-                      <p className="mt-1 text-[8px] text-stone-600">{notification.type} · in-app {notification.readAt ? "read" : "unread"} · email {notification.emailStatus} · attempts {notification.emailAttempts}</p>
-                      {notification.emailLastError && <p className="mt-1 text-[8px] text-red-700">{notification.emailLastError}</p>}
-                    </div>
-                    {notification.emailStatus === "failed" && (
+              <div className="rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([
+                      ["all", "All"],
+                      ["INFLUENCER", "Influencers"],
+                      ["ADVERTISER", "Advertisers"],
+                      ["suspended", "Suspended"],
+                    ] as const).map(([value, label]) => (
                       <button
-                        className="min-h-8 rounded border border-amber-200 px-3 text-[8px] font-bold text-amber-900 disabled:opacity-50"
+                        key={value}
                         type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => void retryNotification(notification.id)}
+                        onClick={() => setUserFilter(value)}
+                        className={`h-8 rounded-lg px-3 text-xs font-medium transition ${
+                          userFilter === value
+                            ? "bg-[#14231a] text-white"
+                            : "bg-stone-100 text-stone-600 hover:bg-stone-200/70 hover:text-ink"
+                        }`}
                       >
-                        {busyAction === notification.id ? "Queueing…" : "Retry email"}
+                        {label}
                       </button>
-                    )}
-                  </article>
-                ))}
+                    ))}
+                  </div>
+
+                  <div className="relative w-full sm:w-72">
+                    <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" aria-hidden="true" />
+                    <input
+                      className="h-9 w-full rounded-lg border border-stone-200 bg-[#fafaf8] pl-9 pr-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:bg-white focus:outline-none"
+                      aria-label="Search users"
+                      placeholder="Search name, email, username..."
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[780px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                        <th className="px-5 py-3">Account</th>
+                        <th className="px-3 py-3">Type</th>
+                        <th className="px-3 py-3">Profile / Organization</th>
+                        <th className="px-3 py-3">Status</th>
+                        <th className="px-3 py-3">Joined</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 text-[13px]">
+                      {filteredUsers.map((account) => {
+                        const isExpanded = expandedUserId === account.id;
+                        const hasDetails = Boolean(
+                          (account.accountType === "INFLUENCER" && account.creatorProfileId) ||
+                          (account.accountType === "ADVERTISER" && account.advertiserProfileId),
+                        );
+
+                        return (
+                          <Fragment key={account.id}>
+                            <tr className="hover:bg-stone-50/70">
+                              <td className="px-5 py-3.5">
+                                <p className="font-medium text-ink">{account.name}</p>
+                                <p className="text-xs text-stone-500">
+                                  {account.email} · {account.emailVerified ? "Verified" : "Unverified"}
+                                </p>
+                              </td>
+                              <td className="px-3 py-3.5">
+                                <span className="inline-flex rounded-md bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
+                                  {account.role === "ADMIN" ? "ADMIN" : account.accountType === "ADVERTISER" ? "Advertiser" : "Influencer"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3.5 text-xs text-stone-600">
+                                {account.accountType === "INFLUENCER" && account.creatorProfileId ? (
+                                  <div>
+                                    <p className="font-medium text-ink">@{account.creatorUsername}</p>
+                                    <p className="text-stone-500">
+                                      {account.creatorCategory ?? "No category"} · {account.creatorPublic ? "Public" : "Private"}
+                                    </p>
+                                  </div>
+                                ) : account.accountType === "ADVERTISER" && account.advertiserProfileId ? (
+                                  <div>
+                                    <p className="font-medium text-ink">{account.companyName}</p>
+                                    <p className="text-stone-500">{account.industry}</p>
+                                  </div>
+                                ) : (
+                                  <span className="text-stone-400">Profile not completed</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3.5">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                    account.status === "active"
+                                      ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                                      : "bg-red-50 text-red-700 ring-1 ring-red-200/80"
+                                  }`}
+                                >
+                                  {account.status === "active" ? "Active" : "Suspended"}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-500">
+                                {formatDate(account.createdAt)}
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  {hasDetails && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedUserId(isExpanded ? null : account.id)}
+                                      className="inline-flex h-8 items-center gap-1 rounded-md border border-stone-200 bg-white px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                                    >
+                                      Details
+                                      {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+                                    </button>
+                                  )}
+                                  {account.role === "USER" && (
+                                    <button
+                                      type="button"
+                                      disabled={busyAction !== null}
+                                      onClick={() =>
+                                        setPendingStatusChange({
+                                          account,
+                                          nextStatus: account.status === "active" ? "suspended" : "active",
+                                        })
+                                      }
+                                      className={`inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
+                                        account.status === "active"
+                                          ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
+                                          : "border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50"
+                                      }`}
+                                    >
+                                      {account.status === "active" ? "Suspend" : "Reactivate"}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && hasDetails && (
+                              <tr className="bg-[#fafaf8]">
+                                <td colSpan={6} className="px-5 py-4">
+                                  {account.accountType === "INFLUENCER" && account.creatorProfileId ? (
+                                    <div className="space-y-2 text-[13px]">
+                                      <p className="font-medium text-ink">
+                                        {account.creatorName} (@{account.creatorUsername}) · {account.creatorLocation ?? "Location not set"}
+                                      </p>
+                                      {account.creatorBio && (
+                                        <p className="max-w-[780px] text-xs leading-5 text-stone-600">{account.creatorBio}</p>
+                                      )}
+                                      {account.socialAccounts.length > 0 && (
+                                        <div className="flex flex-wrap gap-2 pt-1">
+                                          {account.socialAccounts.map((social) => (
+                                            <a
+                                              key={`${social.creatorProfileId}-${social.platform}`}
+                                              href={social.profileUrl}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-ink hover:border-stone-300"
+                                            >
+                                              {social.platform}: {social.handle || "Profile"}
+                                              {!social.isVisible && <span className="text-stone-400">· hidden</span>}
+                                              <ArrowUpRight size={11} aria-hidden="true" />
+                                            </a>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <p className="text-[13px] text-stone-600">
+                                      <strong className="font-medium text-ink">{account.companyName}</strong> · {account.industry} ·{" "}
+                                      {account.advertiserLocation}
+                                    </p>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                      {filteredUsers.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="px-5 py-10 text-center text-sm text-stone-500">
+                            No matching user accounts.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {hasMoreUsers && (
+                  <div className="border-t border-stone-100 px-5 py-3.5 text-center">
+                    <button
+                      className="inline-flex h-9 items-center rounded-lg border border-stone-200 bg-white px-4 text-xs font-medium text-ink transition hover:bg-stone-50 disabled:opacity-50"
+                      type="button"
+                      disabled={loadingMoreUsers}
+                      onClick={() => void loadMoreUsers()}
+                    >
+                      {loadingMoreUsers ? "Loading accounts..." : "Load more accounts"}
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
+          )}
 
-            <section className="mt-5 rounded-xl border border-stone-200 bg-white p-5">
-              <h2 className="font-display text-[20px] font-semibold text-ink">Administrative activity ({activities.length})</h2>
-              <ul className="mt-3 space-y-2">
-                {activities.map((entry) => (
-                  <li className="rounded-lg border border-stone-100 p-3" key={entry.id}>
-                    <p className="text-[9px] font-bold text-ink">{formatAction(entry.action)} · {entry.actorEmail}{entry.targetUserEmail ? ` → ${entry.targetUserEmail}` : ""}</p>
-                    <p className="mt-1 text-[8px] text-stone-500">{formatDate(entry.createdAt)} · {JSON.stringify(entry.details)}</p>
-                  </li>
-                ))}
-                {activities.length === 0 && <li className="text-[9px] text-stone-500">No administrative actions recorded yet.</li>}
-              </ul>
+          {activeTab === "packages" && (
+            <div className="space-y-6">
+              <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)] sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <Settings size={18} className="mt-0.5 text-stone-400" aria-hidden="true" />
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-ink">Public registration</h2>
+                      <p className="mt-0.5 text-[13px] text-stone-500">
+                        When disabled, new email and Google sign-ups cannot be created. Existing accounts are unaffected.
+                      </p>
+                      <p className="mt-1 text-xs text-stone-400">
+                        {overview.metrics.admins} administrator account(s) configured out of band.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={registrationsEnabled}
+                    aria-label="Enable public registration"
+                    disabled={busyAction !== null}
+                    onClick={() => void updateRegistrationSetting(!registrationsEnabled)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                      registrationsEnabled ? "bg-[#14231a]" : "bg-stone-300"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block size-4 transform rounded-full bg-white shadow transition ${
+                        registrationsEnabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)] sm:p-6">
+                <div className="border-b border-stone-100 pb-4">
+                  <h2 className="font-display text-base font-semibold text-ink">Subscription packages</h2>
+                  <p className="mt-0.5 text-[13px] text-stone-500">
+                    Edits apply to new checkouts. Existing payments and subscriptions retain their purchase-time terms.
+                  </p>
+                </div>
+
+                <div className="mt-5 grid gap-4 md:grid-cols-3">
+                  {overview.packages.map((plan) => {
+                    const draft = packageDrafts[plan.id];
+                    const isDirty = Boolean(
+                      draft &&
+                      (draft.amount !== plan.amount ||
+                        draft.durationDays !== plan.durationDays ||
+                        draft.profileLimit !== plan.profileLimit),
+                    );
+                    return (
+                      <article
+                        key={plan.id}
+                        className="flex flex-col rounded-xl border border-stone-200 bg-[#fafaf8] p-5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className="font-display text-base font-semibold text-ink">{plan.name}</h3>
+                            {plan.popular && (
+                              <span className="text-[11px] font-medium text-stone-500">Marked popular</span>
+                            )}
+                          </div>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                              plan.enabled
+                                ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                                : "bg-stone-200 text-stone-700"
+                            }`}
+                          >
+                            {plan.enabled ? "Enabled" : "Disabled"}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 space-y-3">
+                          <label className="block space-y-1">
+                            <span className="block text-xs font-medium text-stone-600">Price (NPR)</span>
+                            <input
+                              aria-label={`${plan.name} price in NPR`}
+                              className="h-9 w-full rounded-lg border border-stone-200 bg-white px-3 text-[13px] tabular-nums text-ink focus:border-[#14231a] focus:outline-none"
+                              type="number"
+                              min={1}
+                              max={1_000_000}
+                              step={1}
+                              value={Number.isNaN(draft?.amount) ? "" : draft?.amount ?? plan.amount}
+                              disabled={busyAction !== null}
+                              onChange={(event) => updatePackageDraft(plan.id, "amount", event.currentTarget.valueAsNumber)}
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="block text-xs font-medium text-stone-600">Duration (days)</span>
+                            <input
+                              aria-label={`${plan.name} duration in days`}
+                              className="h-9 w-full rounded-lg border border-stone-200 bg-white px-3 text-[13px] tabular-nums text-ink focus:border-[#14231a] focus:outline-none"
+                              type="number"
+                              min={1}
+                              max={3_650}
+                              step={1}
+                              value={Number.isNaN(draft?.durationDays) ? "" : draft?.durationDays ?? plan.durationDays}
+                              disabled={busyAction !== null}
+                              onChange={(event) => updatePackageDraft(plan.id, "durationDays", event.currentTarget.valueAsNumber)}
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="block text-xs font-medium text-stone-600">Additional profile unlocks</span>
+                            <input
+                              aria-label={`${plan.name} additional profile unlock limit`}
+                              className="h-9 w-full rounded-lg border border-stone-200 bg-white px-3 text-[13px] tabular-nums text-ink focus:border-[#14231a] focus:outline-none"
+                              type="number"
+                              min={1}
+                              max={10_000}
+                              step={1}
+                              value={Number.isNaN(draft?.profileLimit) ? "" : draft?.profileLimit ?? plan.profileLimit}
+                              disabled={busyAction !== null}
+                              onChange={(event) => updatePackageDraft(plan.id, "profileLimit", event.currentTarget.valueAsNumber)}
+                            />
+                          </label>
+                        </div>
+
+                        <div className="mt-5 flex flex-col gap-2 pt-2">
+                          <button
+                            className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-[#14231a] px-3 text-xs font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:opacity-50"
+                            type="button"
+                            disabled={busyAction !== null || !isDirty}
+                            onClick={() => void savePackageValues(plan.id)}
+                          >
+                            {busyAction === `package-values:${plan.id}` ? "Saving..." : "Save values"}
+                          </button>
+                          <button
+                            className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-ink transition hover:bg-stone-50 disabled:opacity-50"
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => void updatePackage(plan.id, !plan.enabled)}
+                          >
+                            {plan.enabled ? "Disable package" : "Enable package"}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "emails" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <Mail size={17} className="text-stone-400" aria-hidden="true" />
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-ink">Notification email delivery</h2>
+                    <p className="text-xs text-stone-500">Latest 250 notification records and Resend delivery statuses.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Recipient</th>
+                      <th className="px-3 py-3">Notification</th>
+                      <th className="px-3 py-3">Email status</th>
+                      <th className="px-3 py-3">Attempts</th>
+                      <th className="px-3 py-3">Created</th>
+                      <th className="px-5 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {notifications.map((notification) => (
+                      <tr key={notification.id} className="hover:bg-stone-50/70">
+                        <td className="px-5 py-3.5 text-xs font-medium text-ink">{notification.userEmail}</td>
+                        <td className="px-3 py-3.5">
+                          <p className="font-medium text-ink">{notification.title}</p>
+                          <p className="text-xs text-stone-500">
+                            {notification.type} · {notification.readAt ? "read" : "unread"}
+                          </p>
+                          {notification.emailLastError && (
+                            <p className="mt-1 text-xs text-red-700">{notification.emailLastError}</p>
+                          )}
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${emailStatusBadge(notification.emailStatus)}`}>
+                            {notification.emailStatus}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3.5 tabular-nums text-xs text-stone-600">
+                          {notification.emailAttempts}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-500">
+                          {formatDate(notification.createdAt)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          {notification.emailStatus === "failed" ? (
+                            <button
+                              className="inline-flex h-8 items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 text-xs font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => void retryNotification(notification.id)}
+                            >
+                              {busyAction === notification.id ? "Queueing..." : "Retry email"}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-stone-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {notifications.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No notification records yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </section>
-          </>
-        ) : null}
-      </div>
-    </main>
+          )}
+
+          {activeTab === "activity" && (
+            <section className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+              <div className="border-b border-stone-100 px-5 py-4">
+                <h2 className="font-display text-base font-semibold text-ink">Administrative activity log</h2>
+                <p className="text-xs text-stone-500">Immutable record of status changes, package edits, and retries.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[740px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                      <th className="px-5 py-3">Action</th>
+                      <th className="px-3 py-3">Actor</th>
+                      <th className="px-3 py-3">Target</th>
+                      <th className="px-3 py-3">Details</th>
+                      <th className="px-5 py-3">Timestamp</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-[13px]">
+                    {activities.map((entry) => {
+                      const details = formatDetailEntries(entry.details);
+                      return (
+                        <tr key={entry.id} className="hover:bg-stone-50/70">
+                          <td className="px-5 py-3.5 font-medium text-ink">{formatAction(entry.action)}</td>
+                          <td className="px-3 py-3.5 text-xs text-stone-600">{entry.actorEmail}</td>
+                          <td className="px-3 py-3.5 text-xs text-stone-600">{entry.targetUserEmail ?? "—"}</td>
+                          <td className="px-3 py-3.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {details.length > 0 ? details.map((item) => (
+                                <span
+                                  key={item.key}
+                                  className="inline-flex rounded bg-stone-100 px-2 py-0.5 text-[11px] text-stone-700"
+                                >
+                                  {item.key}: <strong className="ml-1 font-medium text-ink">{item.value}</strong>
+                                </span>
+                              )) : (
+                                <span className="text-xs text-stone-400">—</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-xs text-stone-500">
+                            {formatDate(entry.createdAt)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {activities.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-5 py-10 text-center text-sm text-stone-500">
+                          No administrative actions recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      ) : null}
+    </div>
   );
 }

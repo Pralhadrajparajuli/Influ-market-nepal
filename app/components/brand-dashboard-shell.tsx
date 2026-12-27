@@ -20,7 +20,7 @@ const navigation = [
   { href: "/brand/dashboard/creators", label: "Discover creators", icon: Search },
   { href: "/brand/dashboard/messages", label: "Messages", icon: MessageSquareText },
   { href: "/brand/dashboard/notifications", label: "Notifications", icon: Bell },
-  { href: "/brand/dashboard/subscriptions", label: "Billing & History", icon: CreditCard },
+  { href: "/brand/dashboard/subscriptions", label: "Billing & history", icon: CreditCard },
 ];
 
 const unreadCountResponseSchema = z.object({ unreadCount: z.number().int().nonnegative() });
@@ -28,6 +28,7 @@ const unreadCountResponseSchema = z.object({ unreadCount: z.number().int().nonne
 type BrandDashboardShellProps = {
   children: ReactNode;
   companyName: string;
+  userEmail: string;
 };
 
 function isActivePath(pathname: string, href: string) {
@@ -36,9 +37,15 @@ function isActivePath(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function getSectionTitle(pathname: string) {
+  const match = navigation.find((item) => isActivePath(pathname, item.href));
+  return match?.label ?? "Workspace";
+}
+
 export default function BrandDashboardShell({
   children,
   companyName,
+  userEmail,
 }: BrandDashboardShellProps) {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState(0);
@@ -67,65 +74,102 @@ export default function BrandDashboardShell({
     };
   }, [pathname]);
 
+  const sectionTitle = getSectionTitle(pathname);
+
   return (
-    <div className="flex min-h-svh flex-col bg-[#f5f7f2]">
-      <header className="border-b border-white/10 bg-[#14231a] text-white">
-        <div className="mx-auto flex min-h-[76px] max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 lg:px-9">
-          <div className="flex min-w-0 items-center gap-4">
-            <BrandMark light />
-            <span className="hidden h-8 border-l border-white/15 sm:block" aria-hidden="true" />
-            <div className="hidden min-w-0 sm:block">
-              <p className="truncate text-[11px] font-semibold text-white">{companyName}</p>
-              <p className="mt-0.5 text-[8px] font-medium tracking-wide text-white/55">HIRING WORKSPACE</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <DeleteAccountButton />
-            <SignOutButton />
-          </div>
+    <div className="flex min-h-svh bg-[#f7f7f5] text-ink">
+      <aside className="hidden w-[252px] shrink-0 border-r border-stone-200/90 bg-white lg:flex lg:flex-col">
+        <div className="flex h-16 items-center border-b border-stone-200/80 px-5">
+          <BrandMark />
         </div>
-      </header>
 
-      <div className="mx-auto grid w-full max-w-[1440px] flex-1 gap-5 px-4 py-5 sm:px-7 sm:py-7 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-7 lg:px-9">
-        <aside className="hidden lg:block">
-          <div className="sticky top-6 rounded-2xl border border-stone-200 bg-white p-3 shadow-[0_12px_35px_rgba(38,42,32,.05)]">
-            <div className="border-b border-stone-100 px-3 pb-4 pt-3">
-              <p className="text-[8px] font-bold tracking-[1.4px] text-stone-400">WORKSPACE</p>
-              <p className="mt-1 truncate text-[12px] font-semibold text-ink">{companyName}</p>
-              <span className="mt-2 inline-flex rounded-full bg-[#edf4df] px-2.5 py-1 text-[8px] font-bold text-green-900">
-                Advertiser
-              </span>
-            </div>
-            <nav className="mt-3 space-y-1" aria-label="Hiring dashboard">
-              {navigation.map(({ href, label, icon: Icon }) => {
-                const active = isActivePath(pathname, href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-[10px] font-semibold transition ${
-                      active
-                        ? "bg-[#14231a] text-white shadow-sm"
-                        : "text-stone-600 hover:bg-[#f4f7ef] hover:text-green-950"
-                    }`}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">{label}</span>
-                    {href === "/brand/dashboard/notifications" && unreadCount > 0 && (
-                      <span className="min-w-5 rounded-full bg-[#dbe9c8] px-1.5 py-0.5 text-center text-[8px] font-bold text-green-950">
-                        {unreadCount > 99 ? "99+" : unreadCount}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+        <div className="border-b border-stone-100 px-5 py-4">
+          <p className="truncate text-sm font-semibold text-ink">{companyName}</p>
+          <p className="mt-0.5 truncate text-xs text-stone-500">Hiring workspace</p>
+        </div>
+
+        <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Hiring dashboard">
+          {navigation.map(({ href, label, icon: Icon }) => {
+            const active = isActivePath(pathname, href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[13.5px] transition ${
+                  active
+                    ? "bg-[#f0f3ec] font-semibold text-[#14231a]"
+                    : "font-medium text-stone-600 hover:bg-stone-100/80 hover:text-ink"
+                }`}
+              >
+                <Icon
+                  size={17}
+                  className={active ? "text-[#14231a]" : "text-stone-400"}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                {href === "/brand/dashboard/notifications" && unreadCount > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#14231a] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-3 border-t border-stone-200/80 p-4">
+          <div className="px-1">
+            <p className="text-xs font-medium text-stone-500">Signed in as</p>
+            <p className="mt-0.5 truncate text-[13px] font-medium text-ink">{userEmail}</p>
           </div>
-        </aside>
+          <div className="flex items-center justify-between gap-2">
+            <SignOutButton variant="light" className="w-full" />
+          </div>
+          <DeleteAccountButton variant="sidebar" />
+        </div>
+      </aside>
 
-        <div className="min-w-0">
-          <nav className="mb-5 flex gap-2 overflow-x-auto pb-1 lg:hidden" aria-label="Hiring dashboard">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur-sm">
+          <div className="mx-auto flex h-16 max-w-[1220px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="lg:hidden">
+                <BrandMark />
+              </div>
+              <div className="hidden items-center gap-2 text-sm lg:flex">
+                <span className="font-medium text-stone-400">{companyName}</span>
+                <span className="text-stone-300" aria-hidden="true">/</span>
+                <span className="font-semibold text-ink">{sectionTitle}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/brand/dashboard/notifications"
+                aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+                className="relative inline-flex size-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 hover:text-ink"
+              >
+                <Bell size={16} aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#14231a] px-1 text-[10px] font-semibold tabular-nums text-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
+              </Link>
+              <Link
+                href="/brand/dashboard/creators"
+                className="hidden h-9 items-center rounded-lg bg-[#14231a] px-3.5 text-[13px] font-medium text-white transition hover:bg-[#1e3528] sm:inline-flex"
+              >
+                Browse creators
+              </Link>
+              <div className="lg:hidden">
+                <SignOutButton variant="light" />
+              </div>
+            </div>
+          </div>
+
+          <nav className="flex gap-1 overflow-x-auto border-t border-stone-100 px-4 py-2 sm:px-6 lg:hidden" aria-label="Hiring dashboard mobile">
             {navigation.map(({ href, label, icon: Icon }) => {
               const active = isActivePath(pathname, href);
               return (
@@ -133,19 +177,18 @@ export default function BrandDashboardShell({
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  aria-label={href === "/brand/dashboard/notifications"
-                    ? `Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`
-                    : undefined}
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-[9px] font-semibold ${
+                  className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-[13px] transition ${
                     active
-                      ? "border-[#14231a] bg-[#14231a] text-white"
-                      : "border-stone-200 bg-white text-stone-600"
+                      ? "bg-[#14231a] font-medium text-white"
+                      : "font-medium text-stone-600 hover:bg-stone-100 hover:text-ink"
                   }`}
                 >
-                  <Icon size={13} aria-hidden="true" />
-                  {label}
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{label}</span>
                   {href === "/brand/dashboard/notifications" && unreadCount > 0 && (
-                    <span className="rounded-full bg-[#dbe9c8] px-1.5 py-0.5 text-[7px] font-bold text-green-950">
+                    <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      active ? "bg-white/20 text-white" : "bg-stone-200 text-ink"
+                    }`}>
                       {unreadCount > 99 ? "99+" : unreadCount}
                     </span>
                   )}
@@ -153,16 +196,24 @@ export default function BrandDashboardShell({
               );
             })}
           </nav>
-          <main className="min-w-0">{children}</main>
-        </div>
-      </div>
+        </header>
 
-      <footer className="border-t border-stone-200 bg-white/70">
-        <div className="mx-auto flex min-h-12 max-w-[1440px] items-center justify-between px-4 text-[8px] text-stone-500 sm:px-7 lg:px-9">
-          <span className="font-bold tracking-[1px]">INFLU MARKET</span>
-          <span>Where Brands Meet Influencers.</span>
-        </div>
-      </footer>
+        <main className="mx-auto w-full max-w-[1220px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
+
+        <footer className="border-t border-stone-200/80 bg-white">
+          <div className="mx-auto flex h-12 max-w-[1220px] items-center justify-between gap-4 px-4 text-xs text-stone-500 sm:px-6 lg:px-8">
+            <span className="font-medium text-stone-600">Influ Market</span>
+            <div className="flex items-center gap-4">
+              <span className="hidden sm:inline">Where brands meet influencers</span>
+              <div className="lg:hidden">
+                <DeleteAccountButton variant="light" />
+              </div>
+            </div>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

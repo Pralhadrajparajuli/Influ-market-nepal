@@ -2,7 +2,7 @@ import type { CreatorPlatform } from "./creator-profile-data";
 
 type SocialPlatformLogoProps = {
   platform: CreatorPlatform | string;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
 };
 
 export function getPlatformAccentBarClass(platform: string) {
@@ -25,8 +25,16 @@ export default function SocialPlatformLogo({
   size = "md",
 }: SocialPlatformLogoProps) {
   const normalized = platform.toLowerCase();
-  const boxClass = size === "sm" ? "size-9 rounded-xl" : "size-11 rounded-xl";
-  const iconClass = size === "sm" ? "size-5" : "size-6";
+  const boxClass = size === "xs"
+    ? "size-5 rounded-full"
+    : size === "sm"
+      ? "size-8 rounded-lg"
+      : "size-11 rounded-xl";
+  const iconClass = size === "xs"
+    ? "size-3"
+    : size === "sm"
+      ? "size-4"
+      : "size-6";
 
   if (normalized === "youtube") {
     return (

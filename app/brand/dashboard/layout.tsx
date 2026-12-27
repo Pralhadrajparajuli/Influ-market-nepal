@@ -28,7 +28,7 @@ export default async function BrandDashboardLayout({
   if (!profile) redirect("/register/brand?complete=profile");
 
   return (
-    <BrandDashboardShell companyName={profile.companyName}>
+    <BrandDashboardShell companyName={profile.companyName} userEmail={session.user.email}>
       {children}
     </BrandDashboardShell>
   );

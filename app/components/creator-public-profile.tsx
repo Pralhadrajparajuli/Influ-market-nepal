@@ -24,7 +24,7 @@ import {
 import BrandMark from "./brand-mark";
 import CreatorChat from "./creator-chat";
 import { type CreatorProfile } from "./creator-profile-data";
-import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
+import SocialPlatformLogo from "./social-platform-logo";
 import { z } from "zod";
 
 const publicCreatorMetricsSchema = z.object({
@@ -91,6 +91,7 @@ export default function CreatorPublicProfile({
   const [isChatWidgetOpen, setIsChatWidgetOpen] = useState(false);
   const [conversationNotice, setConversationNotice] = useState("");
   const [unlockNotice, setUnlockNotice] = useState("");
+
   useEffect(() => {
     let active = true;
     setLoadError("");
@@ -220,27 +221,30 @@ export default function CreatorPublicProfile({
   }
 
   return (
-    <div className="min-h-svh bg-[#f5f7f2]">
-      <header className="mx-auto flex h-[76px] w-full max-w-[1160px] items-center justify-between border-b border-[#dce5d2] px-5 sm:px-8">
-        <BrandMark />
-        <Link
-          className="inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-xs font-semibold text-stone-600 transition hover:bg-white hover:text-green-900"
-          href={isOwner ? "/influencer/dashboard" : isHiringTeam ? "/brand/dashboard" : "/login"}
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {isOwner ? "Creator dashboard" : isHiringTeam ? "Back to dashboard" : "Sign in"}
-        </Link>
+    <div className="flex min-h-svh flex-col bg-[#f7f7f5] text-ink">
+      <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-16 w-full max-w-[1140px] items-center justify-between px-4 sm:px-6 lg:px-8">
+          <BrandMark />
+          <Link
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3.5 text-[13px] font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 hover:text-ink"
+            href={isOwner ? "/influencer/dashboard" : isHiringTeam ? "/brand/dashboard/creators" : "/login"}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            {isOwner ? "Creator dashboard" : isHiringTeam ? "Back to discovery" : "Sign in"}
+          </Link>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-[1160px] px-5 py-8 sm:px-8 sm:py-12">
+      <main className="mx-auto w-full max-w-[1140px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
         {isLocked ? (
-          <section className="mx-auto max-w-[540px] rounded-md border border-stone-200 bg-white p-7 text-center sm:p-9">
-            <span className="mx-auto grid size-12 place-items-center rounded-full bg-stone-100 text-stone-500">
-              <LockKeyhole size={21} aria-hidden="true" />
+          <section className="mx-auto max-w-[520px] rounded-xl border border-stone-200 bg-white p-8 text-center shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+            <span className="mx-auto grid size-12 place-items-center rounded-full bg-stone-100 text-stone-600">
+              <LockKeyhole size={20} aria-hidden="true" />
             </span>
-            <p className="mt-5 text-[9px] font-bold tracking-[1.6px] text-[#704b76]">FULL PROFILE LOCKED</p>
-            <h1 className="mt-2 font-display text-[28px] font-semibold tracking-[-1px] text-ink">Unlock creator details</h1>
-            <p className="mt-3 text-[11px] leading-6 text-stone-500">
+            <h1 className="mt-4 font-display text-2xl font-semibold tracking-[-0.02em] text-ink">
+              Creator profile locked
+            </h1>
+            <p className="mt-2 text-sm leading-6 text-stone-600">
               {canUnlockWithPackage
                 ? "Unlock this creator using an available profile from your active package. Unlocks from expired packages do not carry over."
                 : hasActivePackage
@@ -249,112 +253,133 @@ export default function CreatorPublicProfile({
             </p>
             {isHiringTeam && canUnlockWithPackage ? (
               <button
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-[#14231a] px-5 text-[13px] font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
                 onClick={() => void unlockCreatorProfile()}
                 disabled={isUnlockingProfile}
               >
                 <LockKeyhole size={14} aria-hidden="true" />
-                {isUnlockingProfile ? "Unlocking…" : "Unlock creator profile"}
+                {isUnlockingProfile ? "Unlocking..." : "Unlock creator profile"}
               </button>
             ) : (
               <Link
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white"
+                className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-[#14231a] px-5 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
                 href={isHiringTeam ? "/brand/dashboard/subscriptions#package-access" : "/login/brand"}
               >
                 {isHiringTeam ? "View package options" : "Sign in to continue"} <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             )}
-            {unlockNotice && <p className="mt-4 text-[10px] text-red-700" role="alert">{unlockNotice}</p>}
+            {unlockNotice && <p className="mt-4 text-[13px] text-red-700" role="alert">{unlockNotice}</p>}
           </section>
         ) : profile ? (
-          <>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <p className="inline-flex rounded-full bg-[#e8f0db] px-3 py-1.5 text-[9px] font-bold tracking-[1.5px] text-green-900">
-                CREATOR PROFILE
-              </p>
-            </div>
-
+          <div className="space-y-6">
             {loadError && (
-              <p className="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-[10px] text-amber-900" role="status">{loadError}</p>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900" role="status">
+                {loadError}
+              </p>
             )}
 
-            <section className="space-y-7" aria-label="Creator profile and partnership contact">
-              <div className="relative isolate grid items-center gap-6 overflow-hidden rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 shadow-[0_24px_70px_rgba(20,35,26,.2)] sm:gap-12 sm:p-8 lg:gap-14 lg:p-10 sm:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
-                <span className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-lime/20 blur-3xl" aria-hidden="true" />
-                <span className="pointer-events-none absolute -bottom-24 left-[28%] size-60 rounded-full bg-[#9c7aa8]/15 blur-3xl" aria-hidden="true" />
-                <div className="relative z-10 mx-auto sm:mx-0">
-                  <span className="absolute -inset-8 rounded-full bg-lime/20 blur-2xl" aria-hidden="true" />
-                  <span className="absolute -inset-3 translate-x-4 rounded-full bg-[#d5c1dc]/30 blur-xl" aria-hidden="true" />
-                  <span className="absolute -inset-3 rotate-[6deg] rounded-full border border-white/25" aria-hidden="true" />
-                  <div
-                    className="relative grid h-[270px] w-[270px] place-items-center overflow-hidden rounded-full border-[7px] border-white bg-[#f3edf4] text-stone-400 shadow-[0_24px_60px_rgba(0,0,0,.35)] ring-1 ring-white/30 sm:h-[240px] sm:w-[240px] lg:h-[340px] lg:w-[340px] xl:h-[380px] xl:w-[380px]"
-                  >
-                    {profile.profilePicture ? (
-                      <Image
-                        src={profile.profilePicture}
-                        alt={`${profile.displayName} profile picture`}
-                        fill
-                        sizes="(max-width: 640px) 270px, (max-width: 1024px) 240px, (max-width: 1280px) 340px, 380px"
-                        className="object-cover"
-                        unoptimized
-                      />
-                    ) : (
-                      <UserRound size={44} aria-hidden="true" />
-                    )}
-                  </div>
+            <section
+              className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]"
+              aria-label="Creator overview"
+            >
+              <div className="grid gap-6 bg-[#14231a] p-6 text-white sm:grid-cols-[200px_minmax(0,1fr)] sm:items-center sm:gap-8 sm:p-8">
+                <div className="relative mx-auto size-44 overflow-hidden rounded-full border-4 border-white/20 bg-white/10 sm:mx-0 sm:size-48">
+                  {profile.profilePicture ? (
+                    <Image
+                      src={profile.profilePicture}
+                      alt={`${profile.displayName} profile picture`}
+                      fill
+                      sizes="192px"
+                      className="object-cover"
+                      unoptimized
+                    />
+                  ) : (
+                    <div className="grid h-full w-full place-items-center text-white/60">
+                      <UserRound size={42} aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
 
-                <div className="relative z-10 min-w-0 text-center sm:text-left">
-                  <span className="inline-flex rounded-full border border-lime/25 bg-lime/15 px-4 py-2 text-[8px] font-bold tracking-[1.3px] text-lime">
-                    {profile.contentCategory.toUpperCase()}
+                <div className="min-w-0 text-center sm:text-left">
+                  <span className="inline-flex rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-lime">
+                    {profile.contentCategory}
                   </span>
-                  <h1 className="mt-3 font-display text-[clamp(30px,4vw,42px)] font-semibold tracking-[-1.6px] text-white">{profile.displayName}</h1>
-                  <p className="mt-1 text-[10px] text-white/65">@{profile.username}</p>
-                  <p className="mt-3 inline-flex items-center gap-1.5 text-[9px] text-white/65">
-                    <MapPin size={13} aria-hidden="true" /> {profile.location}
-                  </p>
-                  <p className="mt-5 border-t border-white/15 pt-4 whitespace-pre-line text-[11px] leading-6 text-white/80">
+                  <h1 className="mt-3 font-display text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+                    {profile.displayName}
+                  </h1>
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-white/75 sm:justify-start">
+                    <span>@{profile.username}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin size={14} aria-hidden="true" />
+                      {profile.location}
+                    </span>
+                  </div>
+                  <p className="mt-4 max-w-[680px] whitespace-pre-line border-t border-white/15 pt-4 text-sm leading-6 text-white/85">
                     {profile.bio}
                   </p>
                 </div>
               </div>
 
-              <aside className={`grid gap-4 ${!isOwner ? "md:grid-cols-2" : ""}`}>
-                <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_16px_44px_rgba(38,42,32,.06)] sm:p-6" aria-labelledby="partnership-title">
-                  <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">LET’S MAKE SOMETHING GOOD</p>
-                  <h2 id="partnership-title" className="mb-2 mt-2 font-display text-[21px] font-semibold tracking-[-.7px] text-ink">Work with {profile.displayName.split(" ")[0]}</h2>
-                  <p className="mb-4 text-[10px] leading-5 text-stone-500">
-                    For campaign ideas, product partnerships, and thoughtful collaborations.
+              <div className="grid gap-4 border-t border-stone-200 bg-white p-5 sm:flex sm:items-center sm:justify-between sm:px-8 sm:py-5">
+                <div>
+                  <h2 id="partnership-title" className="text-sm font-semibold text-ink">
+                    Collaborate with {profile.displayName.split(" ")[0]}
+                  </h2>
+                  <p className="mt-0.5 text-[13px] text-stone-500">
+                    Reach out via email or send a direct message inside Influ Market.
                   </p>
-                  {profile.showContactEmail ? (
-                    <>
-                      <a className="flex min-h-[43px] items-center justify-center gap-2 rounded-md bg-[#14231a] px-4 text-[10px] font-bold text-white transition hover:bg-green-900" href={`mailto:${profile.contactEmail}`}>
-                        <Mail size={14} aria-hidden="true" /> {profile.contactEmail} <ArrowUpRight size={13} aria-hidden="true" />
-                      </a>
-                    </>
-                  ) : (
-                    <p className="rounded-lg border border-[#e3e8dc] bg-[#f6f9f2] px-3 py-3 text-center text-[10px] text-stone-500">
-                      Collaboration email is hidden.
-                    </p>
-                  )}
-                </section>
+                </div>
 
-              </aside>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {profile.showContactEmail ? (
+                    <a
+                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-stone-200 bg-white px-4 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
+                      href={`mailto:${profile.contactEmail}`}
+                    >
+                      <Mail size={15} className="text-stone-500" aria-hidden="true" />
+                      {profile.contactEmail}
+                    </a>
+                  ) : (
+                    <span className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-500">
+                      Contact email hidden
+                    </span>
+                  )}
+
+                  {!isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsChatWidgetOpen(true);
+                        setConversationNotice("");
+                        if (!isHiringTeam || !viewerUserId) {
+                          setConversationNotice("Sign in as a hiring team to message this creator.");
+                          return;
+                        }
+                        if (!activeConversationId) void startConversation();
+                      }}
+                      className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+                    >
+                      <MessageCircle size={15} aria-hidden="true" />
+                      Message creator
+                    </button>
+                  )}
+                </div>
+              </div>
             </section>
 
-            <section className="mt-8" aria-labelledby="platforms-title">
-              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">CONNECTED CHANNELS</p>
-                  <h2 id="platforms-title" className="mt-1 font-display text-[22px] font-semibold tracking-[-.8px] text-ink">
-                    Social media &amp; audience metrics
-                  </h2>
-                </div>
+            <section aria-labelledby="platforms-title">
+              <div className="mb-4">
+                <h2 id="platforms-title" className="font-display text-lg font-semibold text-ink">
+                  Connected channels &amp; audience metrics
+                </h2>
+                <p className="mt-0.5 text-[13px] text-stone-500">
+                  Verified or creator-reported metrics per platform.
+                </p>
               </div>
 
               {profile.socialAccounts.length ? (
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-2">
                   {profile.socialAccounts.map((account) => {
                     const hasAccountMetrics =
                       account.metrics &&
@@ -364,93 +389,86 @@ export default function CreatorPublicProfile({
                     const rating = getEngagementRating(account.metrics?.engagementRate);
                     const engagementPillClass =
                       rating?.tone === "excellent"
-                        ? "bg-[#14251b] text-lime"
+                        ? "bg-emerald-100 text-emerald-900"
                         : rating?.tone === "good"
-                          ? "bg-[#e3f0d3] text-green-950"
+                          ? "bg-[#edf4df] text-[#14231a]"
                           : rating?.tone === "average"
                             ? "bg-stone-200 text-stone-700"
                             : "bg-amber-100 text-amber-900";
 
                     return (
                       <article
-                        className="group relative overflow-hidden rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_14px_38px_rgba(20,37,27,.06)] transition-all duration-300 hover:-translate-y-1 hover:border-stone-300 hover:shadow-[0_22px_52px_rgba(20,37,27,.11)] sm:p-6"
                         key={account.platform}
+                        className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]"
                       >
-                        <div
-                          aria-hidden="true"
-                          className={`absolute inset-x-0 top-0 h-[3px] ${getPlatformAccentBarClass(account.platform)}`}
-                        />
-
                         <header className="flex items-center justify-between gap-4 border-b border-stone-100 pb-4">
-                          <div className="flex min-w-0 items-center gap-3.5">
+                          <div className="flex min-w-0 items-center gap-3">
                             <SocialPlatformLogo platform={account.platform} />
                             <div className="min-w-0">
-                              <h3 className="font-display text-[15px] font-bold tracking-[-.2px] text-ink">
+                              <h3 className="font-display text-base font-semibold text-ink">
                                 {account.platform}
                               </h3>
                               {account.handle && (
-                                <p className="mt-0.5 truncate text-[11px] font-medium text-stone-500">
-                                  {account.handle}
-                                </p>
+                                <p className="truncate text-[13px] text-stone-500">{account.handle}</p>
                               )}
                             </div>
                           </div>
                           {account.profileUrl && (
                             <a
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-[#fafbf8] px-3 py-1.5 text-[10px] font-bold text-ink transition hover:border-stone-300 hover:bg-stone-100"
+                              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
                               href={account.profileUrl}
                               target="_blank"
                               rel="noreferrer"
                             >
-                              Visit profile <ArrowUpRight size={12} aria-hidden="true" />
+                              Open profile <ArrowUpRight size={12} aria-hidden="true" />
                             </a>
                           )}
                         </header>
 
                         {hasAccountMetrics && account.metrics ? (
                           <dl className="mt-4 grid grid-cols-2 gap-3">
-                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
-                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
-                                {getFollowerMetricLabel(account.platform).toUpperCase()}
+                            <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] px-3.5 py-3">
+                              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                                {getFollowerMetricLabel(account.platform)}
                               </dt>
-                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                              <dd className="mt-1 font-display text-lg font-semibold tabular-nums text-ink">
                                 {account.metrics.followerCount !== null && account.metrics.followerCount !== undefined
                                   ? formatCompactCount(account.metrics.followerCount)
                                   : "—"}
                               </dd>
                             </div>
-                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
-                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
-                                AVG. VIEWS / POST
+                            <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] px-3.5 py-3">
+                              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                                Avg. views / post
                               </dt>
-                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                              <dd className="mt-1 font-display text-lg font-semibold tabular-nums text-ink">
                                 {account.metrics.averageViews !== null && account.metrics.averageViews !== undefined
                                   ? formatCompactCount(account.metrics.averageViews)
                                   : "—"}
                               </dd>
                             </div>
-                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
-                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
-                                AVG. LIKES / POST
+                            <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] px-3.5 py-3">
+                              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                                Avg. likes / post
                               </dt>
-                              <dd className="mt-1 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                              <dd className="mt-1 font-display text-lg font-semibold tabular-nums text-ink">
                                 {account.metrics.averageLikes !== null && account.metrics.averageLikes !== undefined
                                   ? formatCompactCount(account.metrics.averageLikes)
                                   : "—"}
                               </dd>
                             </div>
-                            <div className="rounded-xl border border-[#e3e8dc] bg-[#f8faf5] px-3.5 py-3">
-                              <dt className="text-[9px] font-bold tracking-[0.8px] text-stone-500">
-                                {getEngagementMetricLabel().toUpperCase()}
+                            <div className="rounded-lg border border-stone-200/70 bg-[#fafaf8] px-3.5 py-3">
+                              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500">
+                                {getEngagementMetricLabel()}
                               </dt>
-                              <dd className="mt-1 flex flex-wrap items-center gap-2 font-display text-[20px] font-bold tracking-[-.4px] text-ink">
+                              <dd className="mt-1 flex flex-wrap items-center gap-2 font-display text-lg font-semibold tabular-nums text-ink">
                                 <span>
                                   {account.metrics.engagementRate !== null && account.metrics.engagementRate !== undefined
                                     ? formatMetricPercent(account.metrics.engagementRate)
                                     : "—"}
                                 </span>
                                 {rating && (
-                                  <span className={`rounded-full px-2 py-0.5 font-sans text-[9px] font-bold ${engagementPillClass}`}>
+                                  <span className={`rounded px-2 py-0.5 font-sans text-[11px] font-medium ${engagementPillClass}`}>
                                     {rating.label}
                                   </span>
                                 )}
@@ -458,10 +476,10 @@ export default function CreatorPublicProfile({
                             </div>
                           </dl>
                         ) : (
-                          <div className="mt-4 flex items-center justify-between rounded-xl border border-dashed border-stone-200 bg-stone-50/70 px-3.5 py-3 text-[11px] text-stone-500">
+                          <div className="mt-4 flex items-center justify-between rounded-lg border border-dashed border-stone-200 bg-stone-50/70 px-3.5 py-3 text-[13px] text-stone-500">
                             <span>Audience metrics have not been added for {account.platform} yet.</span>
                             {isOwner && (
-                              <Link className="shrink-0 font-bold text-green-900 underline underline-offset-4" href="/influencer/profile?edit=1">
+                              <Link className="shrink-0 font-medium text-[#14231a] underline underline-offset-4" href="/influencer/profile?edit=1">
                                 Add metrics
                               </Link>
                             )}
@@ -472,59 +490,51 @@ export default function CreatorPublicProfile({
                   })}
                 </div>
               ) : (
-                <p className="rounded-xl border border-stone-200 bg-white p-5 text-[11px] text-stone-500">
-                  No social platforms added yet. <Link className="font-bold text-green-900 underline underline-offset-4" href="/influencer/profile?edit=1">Edit your profile</Link> to add them.
+                <p className="rounded-xl border border-stone-200 bg-white p-5 text-[13px] text-stone-500">
+                  No social platforms added yet.{" "}
+                  {isOwner && (
+                    <Link className="font-medium text-[#14231a] underline underline-offset-4" href="/influencer/profile?edit=1">
+                      Edit your profile
+                    </Link>
+                  )}
                 </p>
               )}
             </section>
 
             {profile.videoLinks?.length ? (
-              <section className="mt-8" aria-labelledby="videos-title">
-                <p className="text-[8px] font-bold tracking-[1.5px] text-green-800">FEATURED WORK</p>
-                <h2 id="videos-title" className="mt-1 font-display text-[22px] font-semibold tracking-[-.8px] text-ink">Video links</h2>
-                <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+              <section aria-labelledby="videos-title">
+                <h2 id="videos-title" className="font-display text-lg font-semibold text-ink">
+                  Featured work
+                </h2>
+                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
                   {profile.videoLinks.map((videoLink) => (
-                    <li className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm" key={videoLink}>
-                      <a className="inline-flex items-center gap-2 text-[10px] font-semibold text-green-900 underline underline-offset-4" href={videoLink} target="_blank" rel="noreferrer">
-                        View featured video <ArrowUpRight size={13} aria-hidden="true" />
+                    <li className="rounded-xl border border-stone-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(16,24,18,0.03)]" key={videoLink}>
+                      <a
+                        className="inline-flex items-center gap-2 text-[13px] font-medium text-[#14231a] underline underline-offset-4 hover:opacity-80"
+                        href={videoLink}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        View featured video <ArrowUpRight size={14} aria-hidden="true" />
                       </a>
                     </li>
                   ))}
                 </ul>
               </section>
             ) : null}
-
-            {!isOwner && (
-              <section className="mt-8 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#304437] bg-gradient-to-br from-[#14231a] via-[#1d3526] to-[#112219] p-5 text-white shadow-[0_18px_50px_rgba(20,35,26,.18)] sm:flex-row sm:items-center sm:p-7">
-                <div>
-                  <p className="text-[8px] font-bold tracking-[1.5px] text-lime">
-                    {isHiringTeam ? "KEEP DISCOVERING" : "YOUR NEXT COLLABORATION STARTS HERE"}
-                  </p>
-                  <h2 className="mt-2 font-display text-[21px] font-semibold tracking-[-.8px]">
-                    {isHiringTeam ? "Find another creator." : "Find creators who fit your brand."}
-                  </h2>
-                </div>
-                <Link
-                  className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-md bg-lime px-4 text-[10px] font-bold text-[#14231a] transition hover:bg-white"
-                  href={isHiringTeam ? "/brand/dashboard/creators" : "/login"}
-                >
-                  {isHiringTeam ? "Browse creators" : "Get started"} <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-              </section>
-            )}
-          </>
+          </div>
         ) : isLoadingProfile ? (
-          <section className="mx-auto max-w-[520px] rounded-md border border-stone-200 bg-white p-7 text-center" role="status" aria-live="polite">
-            <p className="text-[11px] text-stone-500">Loading creator profile…</p>
+          <section className="mx-auto max-w-[520px] rounded-xl border border-stone-200 bg-white p-8 text-center" role="status" aria-live="polite">
+            <p className="text-sm text-stone-500">Loading creator profile...</p>
           </section>
         ) : (
-          <section className="mx-auto max-w-[520px] rounded-md border border-stone-200 bg-white p-7 text-center">
+          <section className="mx-auto max-w-[520px] rounded-xl border border-stone-200 bg-white p-8 text-center">
             <h1 className="font-display text-2xl font-semibold text-ink">No creator profile found</h1>
-            <p className="mt-3 text-[11px] leading-6 text-stone-500">
+            <p className="mt-2 text-sm leading-6 text-stone-500">
               {loadError || "This creator profile could not be found in the database."}
             </p>
-            <Link className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-sm bg-ink px-4 text-[10px] font-bold text-white" href="/influencer/profile">
-              Create a profile <ArrowUpRight size={13} aria-hidden="true" />
+            <Link className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white" href="/influencer/profile">
+              Create a profile <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </section>
         )}
@@ -534,22 +544,22 @@ export default function CreatorPublicProfile({
         <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
           {isChatWidgetOpen && (
             <section
-              className="flex h-[min(580px,calc(100vh-7rem))] w-[min(380px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-xl border border-[#e9e0e5] bg-white shadow-[0_20px_60px_rgba(47,32,49,.24)]"
+              className="flex h-[min(560px,calc(100vh-7rem))] w-[min(390px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xl"
               id="creator-chat-widget"
               aria-label={`Chat with ${profile.displayName}`}
             >
-              <header className="flex items-center justify-between gap-3 bg-ink px-4 py-3.5 text-white">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f0e9f4] text-[#704b76]">
-                    <MessageCircle size={17} aria-hidden="true" />
-                  </span>
+              <header className="flex items-center justify-between gap-3 bg-[#14231a] px-4 py-3 text-white">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <MessageCircle size={17} className="shrink-0 text-lime" aria-hidden="true" />
                   <div className="min-w-0">
-                    <h2 className="truncate text-[11px] font-bold">Chat with {profile.displayName.split(" ")[0]}</h2>
-                    <p className="mt-0.5 text-[8px] text-white/70">Private creator conversation</p>
+                    <h2 className="truncate text-[13.5px] font-semibold">
+                      {profile.displayName}
+                    </h2>
+                    <p className="text-[11px] text-white/70">Direct message</p>
                   </div>
                 </div>
                 <button
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white"
+                  className="grid size-8 shrink-0 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
                   type="button"
                   aria-label="Close chat"
                   onClick={() => setIsChatWidgetOpen(false)}
@@ -559,23 +569,28 @@ export default function CreatorPublicProfile({
               </header>
 
               {activeConversationId && viewerUserId ? (
-                <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                  <CreatorChat conversationId={activeConversationId} viewerUserId={viewerUserId} />
+                <div className="min-h-0 flex-1">
+                  <CreatorChat
+                    conversationId={activeConversationId}
+                    viewerUserId={viewerUserId}
+                    participantName={profile.displayName}
+                    embedded
+                  />
                 </div>
               ) : isStartingConversation ? (
-                <p className="grid flex-1 place-items-center px-6 text-center text-[10px] text-stone-500" role="status">
-                  Opening your conversation…
+                <p className="grid flex-1 place-items-center px-6 text-center text-sm text-stone-500" role="status">
+                  Opening your conversation...
                 </p>
               ) : conversationNotice ? (
                 <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                  <p className="text-[10px] leading-5 text-stone-600" role="alert">{conversationNotice}</p>
+                  <p className="text-[13px] leading-5 text-stone-600" role="alert">{conversationNotice}</p>
                   {conversationNotice.includes("Sign in") ? (
-                    <Link className="mt-3 text-[9px] font-bold text-[#704b76] underline underline-offset-4" href="/login/brand">
+                    <Link className="mt-3 text-[13px] font-medium text-[#14231a] underline underline-offset-4" href="/login/brand">
                       Sign in as a hiring team
                     </Link>
                   ) : isHiringTeam ? (
                     <button
-                      className="mt-4 inline-flex min-h-9 items-center rounded-sm bg-ink px-4 text-[9px] font-bold text-white hover:bg-neutral-700"
+                      className="mt-4 inline-flex h-9 items-center rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white hover:bg-[#1e3528]"
                       type="button"
                       onClick={() => void startConversation()}
                     >
@@ -585,17 +600,17 @@ export default function CreatorPublicProfile({
                 </div>
               ) : (
                 <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                  <p className="font-display text-[18px] font-semibold text-ink">Start a conversation</p>
-                  <p className="mt-2 text-[10px] leading-5 text-stone-500">
+                  <p className="font-display text-lg font-semibold text-ink">Start a conversation</p>
+                  <p className="mt-1.5 text-[13px] leading-5 text-stone-500">
                     Send a private message to {profile.displayName.split(" ")[0]} about a campaign or collaboration.
                   </p>
                   <button
-                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-sm bg-ink px-4 text-[9px] font-bold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:opacity-60"
                     type="button"
                     disabled={isStartingConversation}
                     onClick={() => void startConversation()}
                   >
-                    <MessageCircle size={13} aria-hidden="true" />
+                    <MessageCircle size={14} aria-hidden="true" />
                     Message creator
                   </button>
                 </div>
@@ -604,7 +619,7 @@ export default function CreatorPublicProfile({
           )}
 
           <button
-            className="grid size-14 place-items-center rounded-full bg-ink text-white shadow-[0_12px_30px_rgba(47,32,49,.28)] transition hover:bg-neutral-700"
+            className="grid size-13 place-items-center rounded-full bg-[#14231a] text-white shadow-lg transition hover:bg-[#1e3528]"
             type="button"
             aria-controls={isChatWidgetOpen ? "creator-chat-widget" : undefined}
             aria-expanded={isChatWidgetOpen}
@@ -621,14 +636,16 @@ export default function CreatorPublicProfile({
               if (!activeConversationId) void startConversation();
             }}
           >
-            {isChatWidgetOpen ? <X size={19} aria-hidden="true" /> : <MessageCircle size={21} aria-hidden="true" />}
+            {isChatWidgetOpen ? <X size={19} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />}
           </button>
         </div>
       )}
 
-      <footer className="mx-auto flex min-h-[58px] max-w-[1160px] items-center justify-between border-t border-stone-200 px-5 text-[9px] text-stone-500 sm:px-8">
-        <BrandMark />
-        <span>Where Brands Meet Influencers.</span>
+      <footer className="border-t border-stone-200/80 bg-white">
+        <div className="mx-auto flex h-12 max-w-[1140px] items-center justify-between px-4 text-xs text-stone-500 sm:px-6 lg:px-8">
+          <span className="font-medium text-stone-600">Influ Market</span>
+          <span>Where brands meet influencers</span>
+        </div>
       </footer>
     </div>
   );

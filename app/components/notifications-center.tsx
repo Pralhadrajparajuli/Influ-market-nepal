@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell,
   Check,
@@ -46,15 +46,16 @@ function notificationKind(type: string) {
 }
 
 function NotificationIcon({ type }: { type: string }) {
-  if (type === "new_message") return <MessageSquareText size={17} aria-hidden="true" />;
-  if (type === "payment_success" || type === "payment_failed") return <CreditCard size={17} aria-hidden="true" />;
-  return <Bell size={17} aria-hidden="true" />;
+  if (type === "new_message") return <MessageSquareText size={16} aria-hidden="true" />;
+  if (type === "payment_success" || type === "payment_failed") return <CreditCard size={16} aria-hidden="true" />;
+  return <Bell size={16} aria-hidden="true" />;
 }
 
 export default function NotificationsCenter() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [filter, setFilter] = useState<"all" | "unread">("all");
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
@@ -138,110 +139,145 @@ export default function NotificationsCenter() {
     }
   }
 
+  const visibleNotifications = useMemo(
+    () => (filter === "unread" ? notifications.filter((item) => !item.readAt) : notifications),
+    [filter, notifications],
+  );
+
   return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="notifications-title">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#edf4df] text-green-900">
-            <Bell size={19} aria-hidden="true" />
-          </span>
-          <div>
-            <p className="text-[8px] font-bold tracking-[1.3px] text-green-800">INBOX</p>
-            <h2 id="notifications-title" className="mt-1 font-display text-[22px] font-semibold tracking-[-.7px] text-ink">
-              Notification history
-            </h2>
-            <p className="mt-1 text-[10px] text-stone-500">Payment, subscription, and message activity for your account.</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#f2f6ec] px-3 py-1.5 text-[8px] font-bold text-green-900" aria-live="polite">
-            {unreadCount} unread
-          </span>
+    <section
+      className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]"
+      aria-labelledby="notifications-title"
+    >
+      <h2 id="notifications-title" className="sr-only">Notification history</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-5 py-3.5">
+        <div className="inline-flex rounded-lg bg-stone-100 p-1" role="tablist" aria-label="Filter notifications">
           <button
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-[8px] font-bold text-stone-600 transition hover:border-green-800 hover:text-green-900 disabled:cursor-not-allowed disabled:opacity-50"
             type="button"
-            disabled={unreadCount === 0 || isMarkingAll}
-            onClick={() => void markAsRead()}
+            role="tab"
+            aria-selected={filter === "all"}
+            onClick={() => setFilter("all")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              filter === "all" ? "bg-white text-ink shadow-2xs" : "text-stone-600 hover:text-ink"
+            }`}
           >
-            <CheckCheck size={13} aria-hidden="true" />
-            {isMarkingAll ? "Marking…" : "Mark all as read"}
+            All ({notifications.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === "unread"}
+            onClick={() => setFilter("unread")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              filter === "unread" ? "bg-white text-ink shadow-2xs" : "text-stone-600 hover:text-ink"
+            }`}
+          >
+            Unread ({unreadCount})
           </button>
         </div>
+
+        <button
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          disabled={unreadCount === 0 || isMarkingAll}
+          onClick={() => void markAsRead()}
+        >
+          <CheckCheck size={14} aria-hidden="true" />
+          {isMarkingAll ? "Marking..." : "Mark all as read"}
+        </button>
       </div>
 
-      {error && <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[9px] text-red-800" role="alert">{error}</p>}
+      {error && (
+        <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-[13px] text-red-800" role="alert">
+          {error}
+        </p>
+      )}
 
       {isLoading ? (
-        <p className="mt-5 rounded-xl bg-stone-50 px-4 py-10 text-center text-[10px] text-stone-500" role="status">
-          Loading notifications…
+        <p className="px-5 py-12 text-center text-sm text-stone-500" role="status">
+          Loading notifications...
         </p>
-      ) : notifications.length ? (
-        <ul className="mt-6 divide-y divide-stone-100">
-          {notifications.map((notification) => (
-            <li
-              className={`flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-start sm:justify-between ${
-                notification.readAt ? "" : "rounded-xl bg-[#f8faf5] px-3 sm:px-4"
-              }`}
-              key={notification.id}
-            >
-              <div className="flex min-w-0 gap-3">
-                <span className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${
-                  notification.readAt ? "bg-stone-100 text-stone-500" : "bg-[#e6efd9] text-green-900"
-                }`}>
-                  <NotificationIcon type={notification.type} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-[10px] font-bold text-ink">{notification.title}</h3>
-                    <span className="rounded-full bg-white px-2 py-0.5 text-[7px] font-bold uppercase tracking-[.7px] text-stone-500 ring-1 ring-stone-200">
-                      {notificationKind(notification.type)}
-                    </span>
-                    {!notification.readAt && (
-                      <span className="rounded-full bg-[#e6efd9] px-2 py-0.5 text-[7px] font-bold text-green-900">
-                        Unread
+      ) : visibleNotifications.length ? (
+        <ul className="divide-y divide-stone-100">
+          {visibleNotifications.map((notification) => {
+            const isUnread = !notification.readAt;
+            return (
+              <li
+                key={notification.id}
+                className={`flex flex-col gap-3 px-5 py-4 transition sm:flex-row sm:items-start sm:justify-between ${
+                  isUnread ? "bg-[#f8faf6]" : "bg-white"
+                }`}
+              >
+                <div className="flex min-w-0 gap-3.5">
+                  <span
+                    className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border ${
+                      isUnread
+                        ? "border-[#d8e3cd] bg-[#eef4e7] text-[#14231a]"
+                        : "border-stone-200 bg-stone-50 text-stone-500"
+                    }`}
+                  >
+                    <NotificationIcon type={notification.type} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isUnread && (
+                        <span className="size-2 rounded-full bg-[#14231a]" aria-hidden="true" />
+                      )}
+                      <h3 className="text-[13.5px] font-semibold text-ink">{notification.title}</h3>
+                      <span className="rounded bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
+                        {notificationKind(notification.type)}
                       </span>
-                    )}
+                    </div>
+                    <p className="mt-1 max-w-[740px] text-[13px] leading-5 text-stone-600">
+                      {notification.message}
+                    </p>
+                    <time className="mt-1.5 block text-xs tabular-nums text-stone-400" dateTime={notification.createdAt}>
+                      {formatDate(notification.createdAt)}
+                    </time>
                   </div>
-                  <p className="mt-1 max-w-[760px] text-[9px] leading-5 text-stone-600">{notification.message}</p>
-                  <time className="mt-1 block text-[8px] text-stone-400" dateTime={notification.createdAt}>
-                    {formatDate(notification.createdAt)}
-                  </time>
                 </div>
-              </div>
-              {notification.readAt ? (
-                <span className="inline-flex shrink-0 items-center gap-1 text-[8px] font-semibold text-stone-400">
-                  <Check size={12} aria-hidden="true" /> Read
-                </span>
-              ) : (
-                <button
-                  className="min-h-8 shrink-0 self-start rounded-md px-2 text-[8px] font-bold text-green-900 underline underline-offset-2 hover:text-green-700 disabled:opacity-50 sm:self-center"
-                  type="button"
-                  disabled={markingId === notification.id || isMarkingAll}
-                  onClick={() => void markAsRead(notification.id)}
-                >
-                  {markingId === notification.id ? "Updating…" : "Mark as read"}
-                </button>
-              )}
-            </li>
-          ))}
+
+                {notification.readAt ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-stone-400 sm:self-center">
+                    <Check size={13} aria-hidden="true" /> Read
+                  </span>
+                ) : (
+                  <button
+                    className="inline-flex h-8 shrink-0 items-center self-start rounded-md border border-stone-200 bg-white px-2.5 text-xs font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50 sm:self-center"
+                    type="button"
+                    disabled={markingId === notification.id || isMarkingAll}
+                    onClick={() => void markAsRead(notification.id)}
+                  >
+                    {markingId === notification.id ? "Updating..." : "Mark as read"}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <div className="mt-6 rounded-xl border border-dashed border-stone-200 bg-stone-50 px-4 py-12 text-center">
-          <Bell size={20} className="mx-auto text-stone-300" aria-hidden="true" />
-          <p className="mt-3 text-[10px] font-semibold text-stone-600">You’re all caught up</p>
-          <p className="mt-1 text-[9px] text-stone-500">System notifications will appear here when there is new account activity.</p>
+        <div className="px-5 py-14 text-center">
+          <Bell size={24} className="mx-auto text-stone-300" aria-hidden="true" />
+          <p className="mt-3 text-sm font-medium text-ink">
+            {filter === "unread" ? "No unread notifications" : "You’re all caught up"}
+          </p>
+          <p className="mt-1 text-xs text-stone-500">
+            {filter === "unread"
+              ? "Switch to All to review past payment, plan, and message alerts."
+              : "Account notifications will appear here when there is new activity."}
+          </p>
         </div>
       )}
 
       {hasMore && (
-        <div className="mt-5 border-t border-stone-100 pt-4 text-center">
+        <div className="border-t border-stone-100 px-5 py-3.5 text-center">
           <button
-            className="min-h-9 rounded-lg border border-stone-200 px-4 text-[9px] font-bold text-stone-600 hover:border-green-800 hover:text-green-900 disabled:opacity-50"
+            className="inline-flex h-9 items-center rounded-lg border border-stone-200 bg-white px-4 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50"
             type="button"
             disabled={isLoadingMore}
             onClick={() => void loadMore()}
           >
-            {isLoadingMore ? "Loading…" : "Load older notifications"}
+            {isLoadingMore ? "Loading..." : "Load older notifications"}
           </button>
         </div>
       )}

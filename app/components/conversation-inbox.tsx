@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, X } from "lucide-react";
+import { ArrowLeft, MessageSquareText, Search } from "lucide-react";
 import { z } from "zod";
 import CreatorChat from "./creator-chat";
 
@@ -33,12 +33,13 @@ export default function ConversationInbox({
 }: ConversationInboxProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState(initialConversationId ?? "");
+  const [threadQuery, setThreadQuery] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/conversations", { signal: controller.signal })
+    void fetch("/api/conversations", { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         const result: unknown = await response.json();
         if (!response.ok) {
@@ -52,9 +53,13 @@ export default function ConversationInbox({
         const parsed = conversationsResponseSchema.safeParse(result);
         if (!parsed.success) throw new Error("The conversations response was invalid.");
         setConversations(parsed.data.conversations);
-        setSelectedConversationId((current) =>
-          current || initialConversationId || "",
-        );
+        setSelectedConversationId((current) => {
+          if (current && parsed.data.conversations.some((item) => item.id === current)) return current;
+          if (initialConversationId && parsed.data.conversations.some((item) => item.id === initialConversationId)) {
+            return initialConversationId;
+          }
+          return parsed.data.conversations[0]?.id ?? "";
+        });
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -68,97 +73,156 @@ export default function ConversationInbox({
     return () => controller.abort();
   }, [initialConversationId]);
 
+  const filteredConversations = useMemo(() => {
+    const normalized = threadQuery.trim().toLowerCase();
+    if (!normalized) return conversations;
+    return conversations.filter((conversation) =>
+      conversation.participantName.toLowerCase().includes(normalized) ||
+      conversation.creatorUsername.toLowerCase().includes(normalized) ||
+      (conversation.lastMessage ?? "").toLowerCase().includes(normalized),
+    );
+  }, [conversations, threadQuery]);
+
   const selectedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === selectedConversationId),
     [conversations, selectedConversationId],
   );
-  const accentClasses = viewerRole === "influencer"
-    ? "bg-[#f0e9f4] text-[#704b76]"
-    : "bg-lime/25 text-green-950";
-  const selectedConversationClasses = viewerRole === "influencer" ? "bg-[#f7f1f8]" : "bg-lime/15";
 
   return (
-    <section className="mt-7 rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_16px_44px_rgba(38,42,32,.06)] sm:p-6" aria-labelledby="inbox-title">
-      <header className="mb-5 flex items-center gap-3">
-        <span className={`grid size-10 place-items-center rounded-full ${accentClasses}`}>
-          <MessageCircle size={18} aria-hidden="true" />
-        </span>
-        <div>
-          <h2 id="inbox-title" className="font-display text-[20px] font-semibold tracking-[-.6px] text-ink">Messages</h2>
-          <p className="mt-1 text-[9px] text-stone-500">Your partnership notifications</p>
-        </div>
-      </header>
+    <section
+      className={`${viewerRole === "influencer" ? "mt-6" : ""} overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]`}
+      aria-labelledby="inbox-title"
+    >
+      <h2 id="inbox-title" className="sr-only">Messages</h2>
 
-      {notice && <p className="mb-3 rounded border border-red-200 bg-red-50 p-3 text-[10px] text-red-800" role="alert">{notice}</p>}
-
-      {isLoading ? (
-        <p className="py-4 text-[10px] text-stone-500" role="status">Loading messages…</p>
-      ) : conversations.length ? (
-        <ul className="space-y-2" aria-label="Conversation notifications">
-          {conversations.map((conversation) => {
-            const isSelected = selectedConversationId === conversation.id;
-            return (
-              <li className="overflow-hidden rounded-xl" key={conversation.id}>
-                <button
-                  className={`flex w-full items-center gap-3 rounded-xl border px-3 py-4 text-left transition ${
-                    isSelected
-                      ? `border-stone-200 ${selectedConversationClasses}`
-                      : "border-stone-200 bg-[#fbfcf9] hover:border-[#c9d7bb] hover:bg-[#f6f9f2]"
-                  }`}
-                  type="button"
-                  aria-expanded={isSelected}
-                  onClick={() => setSelectedConversationId(conversation.id)}
-                >
-                  <span className={`grid size-10 shrink-0 place-items-center rounded-full ${accentClasses}`}>
-                    <MessageCircle size={17} aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[10px] font-bold text-ink">{conversation.participantName}</span>
-                    <span className="mt-1 block truncate text-[9px] text-stone-500">
-                      {conversation.lastMessage ?? "No messages yet. Open to start the conversation."}
-                    </span>
-                  </span>
-                  <time className="shrink-0 text-[8px] text-stone-400" dateTime={conversation.updatedAt}>
-                    {new Date(conversation.updatedAt).toLocaleDateString()}
-                  </time>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <div className="rounded-xl border border-stone-200 bg-[#fbfcf9] px-4 py-5">
-          <p className="text-[11px] font-semibold text-ink">
-            {viewerRole === "influencer" ? "No partnership messages yet" : "Your inbox is ready"}
-          </p>
-          <p className="mt-2 max-w-[440px] text-[10px] leading-5 text-stone-500">
-            {viewerRole === "influencer"
-              ? "Messages from hiring teams will appear here."
-              : "Start a partnership conversation and messages will appear here."}
-          </p>
-          {viewerRole === "brand" && (
-            <Link className="mt-3 inline-block text-[9px] font-bold text-green-900 underline underline-offset-4" href="/brand/dashboard/creators">
-              Browse creator profiles
-            </Link>
-          )}
-        </div>
+      {notice && (
+        <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-[13px] text-red-800" role="alert">
+          {notice}
+        </p>
       )}
 
-      {selectedConversation && (
-        <div className="mt-4">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <p className="text-[10px] font-semibold text-stone-600">
-              Conversation with {selectedConversation.participantName}
-            </p>
-            <button
-              className="inline-flex items-center gap-1 rounded px-2 py-1 text-[9px] font-semibold text-stone-500 hover:bg-stone-100 hover:text-ink"
-              type="button"
-              onClick={() => setSelectedConversationId("")}
-            >
-              <X size={13} aria-hidden="true" /> Close
-            </button>
+      {isLoading ? (
+        <div className="px-6 py-16 text-center text-sm text-stone-500" role="status">
+          Loading conversations...
+        </div>
+      ) : conversations.length ? (
+        <div className="grid min-h-[540px] lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className={`flex flex-col border-stone-200/80 lg:border-r ${selectedConversation ? "hidden lg:flex" : "flex"}`}>
+            <div className="border-b border-stone-100 p-3.5">
+              <div className="relative">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={threadQuery}
+                  onChange={(event) => setThreadQuery(event.target.value)}
+                  placeholder="Search conversations..."
+                  aria-label="Search conversations"
+                  className="h-9 w-full rounded-lg border border-stone-200 bg-[#fbfbf9] pl-8 pr-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <ul className="flex-1 divide-y divide-stone-100 overflow-y-auto" aria-label="Conversations">
+              {filteredConversations.map((conversation) => {
+                const isSelected = selectedConversationId === conversation.id;
+                return (
+                  <li key={conversation.id}>
+                    <button
+                      className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition ${
+                        isSelected
+                          ? "bg-[#f2f5ee]"
+                          : "bg-white hover:bg-stone-50"
+                      }`}
+                      type="button"
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => setSelectedConversationId(conversation.id)}
+                    >
+                      <span
+                        className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                          isSelected
+                            ? "bg-[#14231a] text-white"
+                            : "bg-stone-100 text-stone-700"
+                        }`}
+                      >
+                        {conversation.participantName.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-[13.5px] font-semibold text-ink">
+                            {conversation.participantName}
+                          </span>
+                          <time className="shrink-0 text-[11px] tabular-nums text-stone-400" dateTime={conversation.updatedAt}>
+                            {new Date(conversation.updatedAt).toLocaleDateString()}
+                          </time>
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-stone-500">
+                          {conversation.lastMessage ?? "No messages yet"}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {filteredConversations.length === 0 && (
+                <li className="px-4 py-8 text-center text-xs text-stone-500">
+                  No conversations match your search.
+                </li>
+              )}
+            </ul>
           </div>
-          <CreatorChat conversationId={selectedConversation.id} viewerUserId={viewerUserId} />
+
+          <div className={`flex min-h-[540px] flex-col ${selectedConversation ? "flex" : "hidden lg:flex"}`}>
+            {selectedConversation ? (
+              <>
+                <div className="flex items-center border-b border-stone-100 px-3 py-2 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedConversationId("")}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-stone-600 hover:bg-stone-100 hover:text-ink"
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                    All conversations
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1">
+                  <CreatorChat
+                    conversationId={selectedConversation.id}
+                    viewerUserId={viewerUserId}
+                    participantName={selectedConversation.participantName}
+                    embedded
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="grid flex-1 place-items-center px-6 text-center">
+                <div>
+                  <MessageSquareText size={24} className="mx-auto text-stone-300" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-medium text-ink">Select a conversation</p>
+                  <p className="mt-1 text-xs text-stone-500">Choose a thread from the left to read and send messages.</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="px-6 py-14 text-center">
+          <MessageSquareText size={24} className="mx-auto text-stone-300" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-ink">
+            {viewerRole === "influencer" ? "No partnership messages yet" : "Your inbox is empty"}
+          </p>
+          <p className="mx-auto mt-1 max-w-[420px] text-[13px] text-stone-500">
+            {viewerRole === "influencer"
+              ? "Messages from hiring teams will appear here once a brand reaches out."
+              : "Start a conversation from any accessible creator profile and it will appear here."}
+          </p>
+          {viewerRole === "brand" && (
+            <Link
+              className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+              href="/brand/dashboard/creators"
+            >
+              Browse creators
+            </Link>
+          )}
         </div>
       )}
     </section>
