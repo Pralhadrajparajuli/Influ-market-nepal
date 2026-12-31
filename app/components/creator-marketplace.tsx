@@ -9,6 +9,7 @@ import {
   LockKeyhole,
   RotateCcw,
   Search,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { z } from "zod";
@@ -20,7 +21,7 @@ import {
   getFollowerMetricLabel,
 } from "@/lib/social-metrics";
 import { creatorPlatforms, type CreatorProfile } from "./creator-profile-data";
-import SocialPlatformLogo from "./social-platform-logo";
+import SocialPlatformLogo, { getPlatformAccentBarClass } from "./social-platform-logo";
 
 const socialMetricsSchema = z.object({
   followerCount: z.number().nullable().optional(),
@@ -80,7 +81,7 @@ type CreatorCard = CreatorProfile & {
 };
 
 const filterControlClassName =
-  "h-10 w-full rounded-lg border border-stone-200 bg-white px-3 text-[13px] text-ink placeholder:text-stone-400 transition focus:border-[#14231a] focus:outline-none focus:ring-2 focus:ring-[#14231a]/10";
+  "h-10 w-full rounded-xl border border-[#d9e2ce] bg-[#fbfcf9] px-3.5 text-[13px] text-ink placeholder:text-stone-400 transition focus:border-[#14231a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-lime/30";
 
 export default function CreatorMarketplace() {
   const [databaseCreators, setDatabaseCreators] = useState<CreatorCard[]>([]);
@@ -234,59 +235,51 @@ export default function CreatorMarketplace() {
 
   return (
     <section className="space-y-6" aria-label="Creator discovery">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
-            Discover creators
-          </h1>
-          <p className="mt-1 max-w-[640px] text-sm text-stone-500">
-            Filter available creators by category, platform, and audience reach. {FREE_CREATOR_PROFILE_LIMIT} profiles rotate into free access daily.
-          </p>
+      <div className="rounded-2xl border border-[#dfe6d5] bg-white p-5 shadow-[0_2px_12px_rgba(20,35,26,0.04)] sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#edf4df] px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-[#14231a]">
+              <Sparkles size={12} aria-hidden="true" />
+              CREATOR DIRECTORY
+            </div>
+            <h1 className="mt-2.5 font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
+              Discover creators
+            </h1>
+            <p className="mt-1 max-w-[620px] text-sm text-stone-500">
+              Filter creators by niche, social platform, and reach. {FREE_CREATOR_PROFILE_LIMIT} profiles rotate into free access each day.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold ${
+                hasPackage
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : "border-[#e6dcc0] bg-[#fffaf0] text-[#7c5812]"
+              }`}
+            >
+              {hasPackage ? <CheckCircle2 size={14} aria-hidden="true" /> : <LockKeyhole size={14} aria-hidden="true" />}
+              {hasPackage
+                ? `${activeSubscription?.packageName ?? "Package"} · ${remainingUnlocks} of ${activeSubscription?.profileLimit ?? 0} unlocks left`
+                : `${FREE_CREATOR_PROFILE_LIMIT} free profiles daily`}
+            </span>
+            <Link
+              href="/brand/dashboard/subscriptions#package-access"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#14231a] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1e3528]"
+            >
+              {hasPackage ? "Manage plan" : "Upgrade access"}
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium ${
-              hasPackage
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                : "border-stone-200 bg-white text-stone-700"
-            }`}
-          >
-            {hasPackage ? <CheckCircle2 size={14} aria-hidden="true" /> : <LockKeyhole size={14} aria-hidden="true" />}
-            {hasPackage
-              ? `${activeSubscription?.packageName ?? "Package"} · ${remainingUnlocks} of ${activeSubscription?.profileLimit ?? 0} unlocks left`
-              : `${FREE_CREATOR_PROFILE_LIMIT} free profiles daily`}
-          </span>
-          <Link
-            href="/brand/dashboard/subscriptions#package-access"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
-          >
-            {hasPackage ? "Manage plan" : "View plans"}
-            <ArrowUpRight size={13} aria-hidden="true" />
-          </Link>
-        </div>
-      </div>
-
-      {activeSubscription && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-[13px] text-stone-600 shadow-[0_1px_2px_rgba(16,24,18,0.03)]">
-          <span>
-            <strong className="font-semibold text-ink">{activeSubscription.packageName}</strong> package active until{" "}
-            <span className="tabular-nums text-ink">{new Date(activeSubscription.expiresAt).toLocaleDateString()}</span>.
-          </span>
-          <span className="font-medium tabular-nums text-ink">
-            {activeSubscription.unlockedProfileCount} / {activeSubscription.profileLimit} additional unlocks used
-          </span>
-        </div>
-      )}
-
-      <div className="rounded-xl border border-stone-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-5 grid gap-3 border-t border-[#edf1e7] pt-5 md:grid-cols-2 xl:grid-cols-4">
           <label className="space-y-1.5">
-            <span className="block text-xs font-medium text-stone-600">Search</span>
+            <span className="block text-xs font-semibold text-stone-600">Search</span>
             <span className="relative block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={15} aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" size={15} aria-hidden="true" />
               <input
-                className={`${filterControlClassName} pl-9`}
+                className={`${filterControlClassName} pl-10`}
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -295,7 +288,7 @@ export default function CreatorMarketplace() {
             </span>
           </label>
           <label className="space-y-1.5">
-            <span className="block text-xs font-medium text-stone-600">Content category</span>
+            <span className="block text-xs font-semibold text-stone-600">Content category</span>
             <select
               className={filterControlClassName}
               value={contentCategory}
@@ -305,7 +298,7 @@ export default function CreatorMarketplace() {
             </select>
           </label>
           <label className="space-y-1.5">
-            <span className="block text-xs font-medium text-stone-600">Platform</span>
+            <span className="block text-xs font-semibold text-stone-600">Platform</span>
             <select
               className={filterControlClassName}
               value={platform}
@@ -315,7 +308,7 @@ export default function CreatorMarketplace() {
             </select>
           </label>
           <label className="space-y-1.5">
-            <span className="block text-xs font-medium text-stone-600">Minimum followers</span>
+            <span className="block text-xs font-semibold text-stone-600">Minimum followers</span>
             <select
               className={filterControlClassName}
               value={minimumFollowers}
@@ -330,7 +323,7 @@ export default function CreatorMarketplace() {
           </label>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-3 text-xs text-stone-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500">
           <p className="tabular-nums">
             Showing <span className="font-semibold text-ink">{filteredCreators.length}</span> visible{" "}
             {filteredCreators.length === 1 ? "creator" : "creators"}
@@ -338,7 +331,7 @@ export default function CreatorMarketplace() {
           </p>
           {hasActiveFilters && (
             <button
-              className="inline-flex items-center gap-1.5 font-medium text-[#14231a] hover:underline"
+              className="inline-flex items-center gap-1.5 font-semibold text-[#14231a] hover:underline"
               type="button"
               onClick={() => {
                 setQuery("");
@@ -355,7 +348,7 @@ export default function CreatorMarketplace() {
       </div>
 
       {notice && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-950" role="status">
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] font-medium text-emerald-950" role="status">
           {notice}
         </p>
       )}
@@ -363,8 +356,8 @@ export default function CreatorMarketplace() {
       {isLoadingCreators ? (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading creator profiles">
           {[0, 1, 2].map((item) => (
-            <div key={item} className="h-[390px] animate-pulse rounded-xl border border-stone-200 bg-white p-4">
-              <div className="h-44 rounded-lg bg-stone-100" />
+            <div key={item} className="h-[410px] animate-pulse rounded-2xl border border-[#dfe6d5] bg-white p-4">
+              <div className="h-48 rounded-xl bg-stone-100" />
               <div className="mt-4 h-5 w-2/3 rounded bg-stone-100" />
               <div className="mt-2 h-4 w-1/3 rounded bg-stone-100" />
               <div className="mt-5 grid grid-cols-2 gap-2">
@@ -377,7 +370,7 @@ export default function CreatorMarketplace() {
       ) : filteredCreators.length > 0 || showExploreMoreCard ? (
         <div className="space-y-4">
           {filteredCreators.length === 0 && creators.length > 0 && (
-            <p className="rounded-xl border border-stone-200 bg-white px-4 py-3.5 text-[13px] text-stone-600">
+            <p className="rounded-xl border border-[#dfe6d5] bg-white px-4 py-3.5 text-[13px] text-stone-600">
               No visible creators match these filters. Try clearing filters or explore more creators below.
             </p>
           )}
@@ -395,9 +388,9 @@ export default function CreatorMarketplace() {
               const activeRating = getEngagementRating(activeMetrics?.engagementRate);
               const activePillClass =
                 activeRating?.tone === "excellent"
-                  ? "bg-emerald-100 text-emerald-900"
+                  ? "bg-[#14231a] text-lime"
                   : activeRating?.tone === "good"
-                    ? "bg-[#edf4df] text-[#14231a]"
+                    ? "bg-[#e3f0d3] text-[#14231a]"
                     : activeRating?.tone === "average"
                       ? "bg-stone-200 text-stone-700"
                       : "bg-amber-100 text-amber-900";
@@ -405,9 +398,9 @@ export default function CreatorMarketplace() {
               return (
                 <article
                   key={creator.username}
-                  className="flex flex-col overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)] transition hover:border-stone-300 hover:shadow-sm"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_4px_18px_rgba(20,35,26,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#b9c9a7] hover:shadow-[0_14px_34px_rgba(20,35,26,0.10)]"
                 >
-                  <div className="relative h-48 overflow-hidden bg-stone-100">
+                  <div className="relative h-52 overflow-hidden bg-stone-100">
                     {creator.profilePicture ? (
                       <>
                         <Image
@@ -416,33 +409,37 @@ export default function CreatorMarketplace() {
                           fill
                           sizes="(max-width: 768px) 100vw, 33vw"
                           unoptimized
-                          className="object-cover object-center"
+                          className="object-cover object-center transition duration-300 group-hover:scale-[1.03]"
                         />
                         <div
                           aria-hidden="true"
-                          className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-transparent"
+                          className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent"
                         />
                       </>
                     ) : (
-                      <div className="grid h-full w-full place-items-center bg-stone-100">
-                        <span className="grid size-14 place-items-center rounded-full border border-stone-200 bg-white text-stone-400">
-                          <Users size={22} aria-hidden="true" />
+                      <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#edf2e6] to-[#e2ead7]">
+                        <span className="grid size-16 place-items-center rounded-full border border-[#d0dcc2] bg-white text-stone-400">
+                          <Users size={24} aria-hidden="true" />
                         </span>
                       </div>
                     )}
-                    <span className="absolute bottom-3 left-3 rounded-md bg-white/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-xs">
+                    <span className="absolute bottom-3 left-3 rounded-lg bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-ink shadow-xs backdrop-blur-xs">
                       {creator.contentCategory}
                     </span>
-                    {creator.isFreeAccess && (
-                      <span className="absolute right-3 top-3 rounded-md bg-[#14231a]/90 px-2 py-1 text-[11px] font-medium text-lime">
-                        Free daily
+                    {creator.isFreeAccess ? (
+                      <span className="absolute right-3 top-3 rounded-lg bg-lime px-2.5 py-1 text-[11px] font-bold text-[#14231a] shadow-xs">
+                        FREE DAILY
+                      </span>
+                    ) : (
+                      <span className="absolute right-3 top-3 rounded-lg bg-[#14231a]/90 px-2.5 py-1 text-[11px] font-semibold text-lime shadow-xs">
+                        UNLOCKED
                       </span>
                     )}
                   </div>
 
                   <div className="flex flex-1 flex-col p-5">
                     <div className="min-w-0">
-                      <h2 className="truncate font-display text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                      <h2 className="truncate font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
                         {creator.displayName}
                       </h2>
                       <p className="mt-0.5 truncate text-[13px] text-stone-500">{creator.location}</p>
@@ -468,10 +465,10 @@ export default function CreatorMarketplace() {
                                   [creator.username]: account.platform,
                                 }))
                               }
-                              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14231a] ${
+                              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14231a] ${
                                 isSelected
-                                  ? "border-[#14231a] bg-[#14231a] text-white"
-                                  : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-stone-100"
+                                  ? "border-[#14231a] bg-[#14231a] text-white shadow-2xs"
+                                  : "border-stone-200 bg-[#fafbf8] text-stone-700 hover:border-stone-300 hover:bg-stone-100"
                               }`}
                             >
                               <SocialPlatformLogo platform={account.platform} size="xs" />
@@ -486,51 +483,55 @@ export default function CreatorMarketplace() {
                       <div
                         role="tabpanel"
                         aria-label={`${activeAccount.platform} metrics for ${creator.displayName}`}
-                        className="mt-3.5 rounded-lg border border-stone-200/80 bg-[#f9faf8] p-3"
+                        className="relative mt-3.5 overflow-hidden rounded-xl border border-[#e3e9da] bg-[#f7faf3] p-3"
                       >
-                        <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-x-0 top-0 h-[2.5px] ${getPlatformAccentBarClass(activeAccount.platform)}`}
+                        />
+                        <div className="mb-2 flex items-center justify-between gap-2 pt-0.5 text-xs">
                           <span className="font-semibold text-ink">{activeAccount.platform}</span>
                           {activeAccount.handle && (
                             <span className="truncate text-stone-500">{activeAccount.handle}</span>
                           )}
                         </div>
                         <dl className="grid grid-cols-2 gap-2">
-                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                          <div className="rounded-lg bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                             <dt className="text-[11px] font-medium text-stone-500">
                               {getFollowerMetricLabel(activeAccount.platform)}
                             </dt>
-                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                            <dd className="mt-0.5 font-display text-sm font-bold tabular-nums text-ink">
                               {activeMetrics?.followerCount !== null && activeMetrics?.followerCount !== undefined
                                 ? formatCompactCount(activeMetrics.followerCount)
                                 : "—"}
                             </dd>
                           </div>
-                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                          <div className="rounded-lg bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                             <dt className="text-[11px] font-medium text-stone-500">Avg. views</dt>
-                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                            <dd className="mt-0.5 font-display text-sm font-bold tabular-nums text-ink">
                               {activeMetrics?.averageViews !== null && activeMetrics?.averageViews !== undefined
                                 ? formatCompactCount(activeMetrics.averageViews)
                                 : "—"}
                             </dd>
                           </div>
-                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                          <div className="rounded-lg bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                             <dt className="text-[11px] font-medium text-stone-500">Avg. likes</dt>
-                            <dd className="mt-0.5 font-display text-sm font-semibold tabular-nums text-ink">
+                            <dd className="mt-0.5 font-display text-sm font-bold tabular-nums text-ink">
                               {activeMetrics?.averageLikes !== null && activeMetrics?.averageLikes !== undefined
                                 ? formatCompactCount(activeMetrics.averageLikes)
                                 : "—"}
                             </dd>
                           </div>
-                          <div className="rounded-md border border-stone-200/70 bg-white px-2.5 py-2">
+                          <div className="rounded-lg bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                             <dt className="text-[11px] font-medium text-stone-500">Engagement</dt>
-                            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-display text-sm font-semibold tabular-nums text-ink">
+                            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-display text-sm font-bold tabular-nums text-ink">
                               <span>
                                 {activeMetrics?.engagementRate !== null && activeMetrics?.engagementRate !== undefined
                                   ? formatMetricPercent(activeMetrics.engagementRate)
                                   : "—"}
                               </span>
                               {activeRating && (
-                                <span className={`rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold ${activePillClass}`}>
+                                <span className={`rounded-full px-1.5 py-0.5 font-sans text-[10px] font-semibold ${activePillClass}`}>
                                   {activeRating.label}
                                 </span>
                               )}
@@ -542,7 +543,7 @@ export default function CreatorMarketplace() {
 
                     <div className="mt-auto pt-4">
                       <Link
-                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#14231a] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1f3729]"
                         href={`/influencers/${encodeURIComponent(creator.username)}`}
                       >
                         View profile <ArrowUpRight size={14} aria-hidden="true" />
@@ -554,22 +555,22 @@ export default function CreatorMarketplace() {
             })}
 
             {showExploreMoreCard && (
-              <article className="flex flex-col overflow-hidden rounded-xl border border-dashed border-stone-300 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.03)] transition hover:border-stone-400">
-                <div className="relative grid h-48 place-items-center bg-[#f4f6f1]">
-                  <span className="grid size-14 place-items-center rounded-full border border-stone-200 bg-white text-[#14231a] shadow-xs">
-                    <LockKeyhole size={21} aria-hidden="true" />
+              <article className="flex flex-col overflow-hidden rounded-2xl border border-[#cfd9c1] bg-white shadow-[0_4px_18px_rgba(20,35,26,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9eb388] hover:shadow-[0_14px_34px_rgba(20,35,26,0.10)]">
+                <div className="relative grid h-52 place-items-center bg-gradient-to-br from-[#14231a] via-[#1b3124] to-[#101c15]">
+                  <span className="grid size-16 place-items-center rounded-2xl border border-lime/30 bg-white/10 text-lime shadow-sm">
+                    <LockKeyhole size={24} aria-hidden="true" />
                   </span>
-                  <span className="absolute right-3 top-3 rounded-md border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-600">
-                    {canUnlockMore && nextUnlockableCreator ? `${remainingUnlocks} left` : "Package required"}
+                  <span className="absolute right-3 top-3 rounded-lg border border-lime/30 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-lime">
+                    {canUnlockMore && nextUnlockableCreator ? `${remainingUnlocks} LEFT` : "PACKAGE"}
                   </span>
                 </div>
                 <div className="flex flex-1 flex-col p-5">
-                  <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                  <h2 className="font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
                     Explore more influencers
                   </h2>
-                  <p className="mt-2 text-[13px] leading-6 text-stone-600">
+                  <p className="mt-2 text-[13.5px] leading-6 text-stone-600">
                     {canUnlockMore && nextUnlockableCreator
-                      ? `Use 1 of your ${remainingUnlocks} remaining profile ${remainingUnlocks === 1 ? "unlock" : "unlocks"} in ${activeSubscription?.packageName ?? "your package"} to view another creator.`
+                      ? `Use 1 of your ${remainingUnlocks} remaining profile ${remainingUnlocks === 1 ? "unlock" : "unlocks"} in ${activeSubscription?.packageName ?? "your package"} to reveal another creator.`
                       : hasPackage
                         ? "Your current package unlock limit is used. Buy a package to explore more influencers."
                         : "To explore more influencers, buy a package."}
@@ -577,7 +578,7 @@ export default function CreatorMarketplace() {
                   <div className="mt-auto pt-5">
                     {canUnlockMore && nextUnlockableCreator ? (
                       <button
-                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:opacity-60"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#14231a] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1f3729] disabled:cursor-not-allowed disabled:opacity-60"
                         type="button"
                         disabled={unlockingCreatorId !== null}
                         onClick={() => void unlockCreatorProfile(nextUnlockableCreator.profileId)}
@@ -587,7 +588,7 @@ export default function CreatorMarketplace() {
                       </button>
                     ) : (
                       <Link
-                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 text-[13px] font-bold text-[#14231a] transition hover:bg-[#e5ff85]"
                         href="/brand/dashboard/subscriptions#package-access"
                       >
                         Buy a package <ArrowUpRight size={14} aria-hidden="true" />
@@ -600,9 +601,9 @@ export default function CreatorMarketplace() {
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-stone-200 bg-white px-5 py-12 text-center">
-          <Users size={24} className="mx-auto text-stone-300" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium text-ink">
+        <div className="rounded-2xl border border-[#dfe6d5] bg-white px-5 py-14 text-center">
+          <Users size={26} className="mx-auto text-stone-300" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-ink">
             {creators.length === 0 ? "No public creator profiles yet" : "No creators match these filters"}
           </p>
           <p className="mt-1 text-xs text-stone-500">

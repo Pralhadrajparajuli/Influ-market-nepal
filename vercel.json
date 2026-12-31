@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/subscription-maintenance",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 0 * * *"
     }
   ]
 }

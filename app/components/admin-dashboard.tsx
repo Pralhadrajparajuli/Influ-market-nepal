@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Users,
 } from "lucide-react";
 import { z } from "zod";
 

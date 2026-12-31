@@ -127,11 +127,15 @@ export const billingPayments = pgTable(
     durationDays: integer("duration_days").notNull(),
     profileLimit: integer("profile_limit").notNull(),
     currency: text("currency").notNull().default("NPR"),
+    paymentMethod: text("payment_method").notNull().default("esewa"),
     productCode: text("product_code").notNull(),
     transactionUuid: text("transaction_uuid").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
     status: text("status").notNull().default("pending"),
     esewaReferenceId: text("esewa_reference_id"),
+    gatewayPidx: text("gateway_pidx"),
+    gatewayPaymentUrl: text("gateway_payment_url"),
+    gatewayTransactionId: text("gateway_transaction_id"),
     gatewayStatus: text("gateway_status"),
     verifiedAt: timestampColumn("verified_at"),
     failureReason: text("failure_reason"),
@@ -140,7 +144,11 @@ export const billingPayments = pgTable(
   },
   (table) => [
     check("billing_payments_package_snapshot_positive", sql`${table.amount} > 0 AND ${table.durationDays} > 0 AND ${table.profileLimit} > 0`),
+    check("billing_payments_payment_method_check", sql`${table.paymentMethod} IN ('esewa', 'khalti')`),
     uniqueIndex("billing_payments_transaction_uuid_idx").on(table.transactionUuid),
+    uniqueIndex("billing_payments_gateway_pidx_idx")
+      .on(table.gatewayPidx)
+      .where(sql`${table.gatewayPidx} IS NOT NULL`),
     uniqueIndex("billing_payments_brand_idempotency_idx").on(table.brandProfileId, table.idempotencyKey),
     uniqueIndex("billing_payments_one_pending_per_brand_idx")
       .on(table.brandProfileId)
@@ -160,6 +168,7 @@ export const brandSubscriptions = pgTable(
     packageName: text("package_name").notNull(),
     amount: integer("amount").notNull(),
     currency: text("currency").notNull().default("NPR"),
+    paymentMethod: text("payment_method").notNull().default("esewa"),
     transactionUuid: text("transaction_uuid").notNull().unique(),
     durationDays: integer("duration_days").notNull(),
     startsAt: timestampColumn("starts_at").notNull(),
@@ -172,6 +181,7 @@ export const brandSubscriptions = pgTable(
   },
   (table) => [
     check("brand_subscriptions_duration_days_positive", sql`${table.durationDays} > 0`),
+    check("brand_subscriptions_payment_method_check", sql`${table.paymentMethod} IN ('esewa', 'khalti')`),
     index("brand_subscriptions_brand_status_idx").on(table.brandProfileId, table.status),
     index("brand_subscriptions_expires_at_idx").on(table.expiresAt),
     uniqueIndex("brand_subscriptions_one_active_per_brand_idx")

@@ -14,6 +14,7 @@ import {
   MapPin,
   MessageSquareText,
   Search,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { getAuth } from "@/lib/auth";
@@ -36,10 +37,10 @@ export const metadata: Metadata = {
 };
 
 const paymentStatusMessages: Record<string, string> = {
-  successful: "eSewa verified your payment and activated your package.",
-  pending: "Payment is still pending. Creator access remains locked until eSewa verifies it.",
-  failed: "eSewa did not complete the payment. No package was activated.",
-  cancelled: "The eSewa payment was cancelled. No package was activated.",
+  successful: "Payment verified and your package is now active.",
+  pending: "Payment is still pending. Creator access remains locked until payment verification completes.",
+  failed: "The payment was not completed. No package was activated.",
+  cancelled: "The payment was cancelled. No package was activated.",
   unverified: "We could not verify this payment yet. No package was activated; verification will retry.",
 };
 
@@ -115,10 +116,10 @@ export default async function BrandDashboardPage({
     <div className="space-y-6">
       {paymentMessage && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] shadow-xs ${
             payment === "successful"
-              ? "border-emerald-200 bg-emerald-50/80 text-emerald-950"
-              : "border-amber-200 bg-amber-50/80 text-amber-950"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-amber-200 bg-amber-50 text-amber-950"
           }`}
           role="status"
         >
@@ -126,9 +127,9 @@ export default async function BrandDashboardPage({
             {payment === "successful"
               ? <CheckCircle2 size={16} className="shrink-0 text-emerald-700" aria-hidden="true" />
               : <Info size={16} className="shrink-0 text-amber-700" aria-hidden="true" />}
-            <span>{paymentMessage}</span>
+            <span className="font-medium">{paymentMessage}</span>
           </div>
-          <div className="flex items-center gap-3 text-[13px] font-medium">
+          <div className="flex items-center gap-3 text-[13px] font-semibold">
             <Link className="underline underline-offset-4 hover:opacity-80" href="/brand/dashboard/subscriptions">
               View billing
             </Link>
@@ -141,117 +142,167 @@ export default async function BrandDashboardPage({
         </div>
       )}
 
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="font-display text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[26px]">
-            Welcome back, {profile.companyName}
-          </h1>
-          <p className="mt-1 text-sm text-stone-500">
-            {profile.industry} · {profile.location}
-          </p>
+      <section
+        className="relative overflow-hidden rounded-2xl border border-[#2a3f32] bg-gradient-to-br from-[#14231a] via-[#1a3023] to-[#111e16] p-6 text-white shadow-[0_14px_38px_rgba(20,35,26,0.14)] sm:p-7"
+        aria-labelledby="overview-hero-title"
+      >
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-center">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-[11px] font-semibold tracking-[0.06em] text-lime">
+              <span className="size-1.5 rounded-full bg-lime" aria-hidden="true" />
+              HIRING WORKSPACE
+            </p>
+            <h1
+              id="overview-hero-title"
+              className="mt-3.5 font-display text-[26px] font-semibold leading-tight tracking-[-0.03em] text-white sm:text-[32px]"
+            >
+              Welcome back, {profile.companyName}
+            </h1>
+            <p className="mt-1.5 text-sm text-white/70">
+              {profile.industry} · {profile.location}
+            </p>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link
+                href="/brand/dashboard/creators"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-lime px-4 text-[13.5px] font-semibold text-[#14231a] shadow-xs transition hover:bg-[#e5ff85]"
+              >
+                <Search size={15} aria-hidden="true" />
+                Discover creators
+              </Link>
+              <Link
+                href="/brand/dashboard/subscriptions"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-[13.5px] font-medium text-white transition hover:bg-white/15"
+              >
+                <CreditCard size={15} aria-hidden="true" />
+                Manage plan
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/12 bg-white/[0.07] p-4 backdrop-blur-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-white/60">
+                Access plan
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  activeSubscription
+                    ? "bg-lime text-[#14231a]"
+                    : "border border-white/20 bg-white/10 text-white"
+                }`}
+              >
+                {activeSubscription ? "Active" : "Free tier"}
+              </span>
+            </div>
+            <p className="mt-2 font-display text-xl font-semibold text-white">
+              {activeSubscription ? activeSubscription.packageName : "Free daily access"}
+            </p>
+            {activeSubscription ? (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between text-xs text-white/75 tabular-nums">
+                  <span>{unlocksRemaining} unlocks remaining</span>
+                  <span>{unlocksUsed} / {unlockLimit}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-lime transition-all"
+                    style={{ width: `${unlockUsagePercent}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-white/60">
+                  Active until {formatShortDate(new Date(activeSubscription.expiresAt))}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs leading-5 text-white/70">
+                Explore {dailyFreeCount} rotating creators daily, or pick an eSewa / Khalti package to unlock more.
+              </p>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/brand/dashboard/subscriptions"
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-stone-200 bg-white px-4 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
-          >
-            <CreditCard size={15} className="text-stone-500" aria-hidden="true" />
-            Manage plan
-          </Link>
-          <Link
-            href="/brand/dashboard/creators"
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1d3326]"
-          >
-            <Search size={15} aria-hidden="true" />
-            Discover creators
-          </Link>
-        </div>
-      </div>
+      </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace summary">
-        <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+        <article className="rounded-2xl border border-[#dfe6d5] bg-white p-5 shadow-[0_2px_10px_rgba(20,35,26,0.03)] transition hover:border-[#c2d1b1]">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-stone-500">Current plan</p>
-            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
-              activeSubscription ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80" : "bg-stone-100 text-stone-600"
-            }`}>
-              {activeSubscription ? "Active" : "Free tier"}
+            <p className="text-xs font-semibold text-stone-500">Current plan</p>
+            <span className="grid size-8 place-items-center rounded-lg bg-[#edf4df] text-[#14231a]">
+              <Sparkles size={15} aria-hidden="true" />
             </span>
           </div>
-          <p className="mt-2 font-display text-2xl font-semibold tracking-[-0.02em] text-ink">
+          <p className="mt-3 font-display text-2xl font-semibold tracking-[-0.02em] text-ink">
             {activeSubscription ? activeSubscription.packageName : "Free access"}
           </p>
-          <p className="mt-1.5 text-xs text-stone-500">
+          <p className="mt-1 text-xs text-stone-500">
             {activeSubscription
-              ? `Renews / expires ${formatShortDate(new Date(activeSubscription.expiresAt))}`
+              ? `Expires ${formatShortDate(new Date(activeSubscription.expiresAt))}`
               : `${dailyFreeCount} rotating profiles daily`}
           </p>
         </article>
 
-        <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+        <article className="rounded-2xl border border-[#dfe6d5] bg-white p-5 shadow-[0_2px_10px_rgba(20,35,26,0.03)] transition hover:border-[#c2d1b1]">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-stone-500">Profile unlocks</p>
-            <CreditCard size={15} className="text-stone-400" aria-hidden="true" />
+            <p className="text-xs font-semibold text-stone-500">Profile unlocks</p>
+            <span className="grid size-8 place-items-center rounded-lg bg-[#eef2fb] text-[#28427a]">
+              <CreditCard size={15} aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
-            {activeSubscription ? `${unlocksRemaining} remaining` : "0 paid"}
+          <p className="mt-3 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+            {activeSubscription ? `${unlocksRemaining} left` : "0 paid"}
           </p>
-          {activeSubscription ? (
-            <div className="mt-2.5 space-y-1.5">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
-                <div
-                  className="h-full rounded-full bg-[#14231a] transition-all"
-                  style={{ width: `${unlockUsagePercent}%` }}
-                />
-              </div>
-              <p className="text-xs tabular-nums text-stone-500">
-                {unlocksUsed} of {unlockLimit} package unlocks used
-              </p>
-            </div>
-          ) : (
-            <p className="mt-1.5 text-xs text-stone-500">
-              <Link href="/brand/dashboard/subscriptions#package-access" className="font-medium text-[#14231a] underline underline-offset-4">
-                Choose a package
-              </Link>{" "}
-              for additional profiles
-            </p>
-          )}
+          <p className="mt-1 text-xs text-stone-500">
+            {activeSubscription ? (
+              `${unlocksUsed} of ${unlockLimit} package unlocks used`
+            ) : (
+              <Link href="/brand/dashboard/subscriptions#package-access" className="font-semibold text-[#14231a] underline underline-offset-4">
+                Compare packages
+              </Link>
+            )}
+          </p>
         </article>
 
-        <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+        <article className="rounded-2xl border border-[#dfe6d5] bg-white p-5 shadow-[0_2px_10px_rgba(20,35,26,0.03)] transition hover:border-[#c2d1b1]">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-stone-500">Creator directory</p>
-            <Users size={15} className="text-stone-400" aria-hidden="true" />
+            <p className="text-xs font-semibold text-stone-500">Creator directory</p>
+            <span className="grid size-8 place-items-center rounded-lg bg-[#f3effb] text-[#4c3896]">
+              <Users size={15} aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+          <p className="mt-3 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
             {totalPublicCreators}
           </p>
-          <p className="mt-1.5 text-xs text-stone-500">
+          <p className="mt-1 text-xs text-stone-500">
             {totalPublicCreators === 1 ? "Eligible public profile" : "Eligible public profiles"} · {dailyFreeCount} free today
           </p>
         </article>
 
-        <article className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]">
+        <article className="rounded-2xl border border-[#dfe6d5] bg-white p-5 shadow-[0_2px_10px_rgba(20,35,26,0.03)] transition hover:border-[#c2d1b1]">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-stone-500">Unread notifications</p>
-            <Bell size={15} className="text-stone-400" aria-hidden="true" />
+            <p className="text-xs font-semibold text-stone-500">Unread updates</p>
+            <span className="grid size-8 place-items-center rounded-lg bg-[#fff3ec] text-[#9a3d20]">
+              <Bell size={15} aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
+          <p className="mt-3 font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-ink">
             {unreadCount}
           </p>
-          <p className="mt-1.5 text-xs text-stone-500">
-            <Link href="/brand/dashboard/notifications" className="font-medium text-[#14231a] underline underline-offset-4">
-              {unreadCount > 0 ? "Review updates" : "View activity"}
+          <p className="mt-1 text-xs text-stone-500">
+            <Link href="/brand/dashboard/notifications" className="font-semibold text-[#14231a] underline underline-offset-4">
+              {unreadCount > 0 ? "Review alerts" : "Notification history"}
             </Link>
           </p>
         </article>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(290px,1fr)]">
-        <section className="rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]" aria-labelledby="recent-conversations-title">
-          <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)]">
+        <section
+          className="overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_2px_10px_rgba(20,35,26,0.03)]"
+          aria-labelledby="recent-conversations-title"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-[#edf1e7] bg-[#fafcf8] px-5 py-4">
             <div>
-              <h2 id="recent-conversations-title" className="text-[15px] font-semibold text-ink">
+              <h2 id="recent-conversations-title" className="font-display text-base font-semibold text-ink">
                 Recent conversations
               </h2>
               <p className="mt-0.5 text-xs text-stone-500">
@@ -260,32 +311,32 @@ export default async function BrandDashboardPage({
             </div>
             <Link
               href="/brand/dashboard/messages"
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-[#14231a] hover:underline"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#dbe3d1] bg-white px-3 py-1.5 text-xs font-semibold text-[#14231a] transition hover:border-[#b7c7a5]"
             >
-              Open inbox <ArrowUpRight size={14} aria-hidden="true" />
+              Open inbox <ArrowUpRight size={13} aria-hidden="true" />
             </Link>
           </div>
 
           {recentConversations.length > 0 ? (
-            <ul className="divide-y divide-stone-100">
+            <ul className="divide-y divide-[#eef2e8]">
               {recentConversations.map((thread) => (
                 <li key={thread.id}>
                   <Link
                     href={`/brand/dashboard/messages?conversationId=${encodeURIComponent(thread.id)}`}
-                    className="flex items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-stone-50/80"
+                    className="flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-[#f7faf2]"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-xs font-semibold text-ink">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#14231a] text-xs font-bold text-lime">
                         {thread.creatorName.slice(0, 2).toUpperCase()}
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-medium text-ink">{thread.creatorName}</p>
-                          <span className="hidden rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-600 sm:inline-block">
+                          <p className="truncate text-sm font-semibold text-ink">{thread.creatorName}</p>
+                          <span className="hidden rounded-md bg-[#edf4df] px-2 py-0.5 text-[11px] font-medium text-[#14231a] sm:inline-block">
                             {thread.contentCategory}
                           </span>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-stone-500">
+                        <p className="mt-0.5 truncate text-[13px] text-stone-500">
                           {thread.lastMessage ?? "No messages sent yet"}
                         </p>
                       </div>
@@ -301,44 +352,53 @@ export default async function BrandDashboardPage({
               ))}
             </ul>
           ) : (
-            <div className="px-5 py-10 text-center">
-              <MessageSquareText size={22} className="mx-auto text-stone-300" aria-hidden="true" />
-              <p className="mt-3 text-sm font-medium text-ink">No conversations started yet</p>
-              <p className="mt-1 text-xs text-stone-500">
-                Open a creator profile from discovery to start a private thread.
+            <div className="px-5 py-12 text-center">
+              <span className="mx-auto grid size-11 place-items-center rounded-xl bg-[#edf4df] text-[#14231a]">
+                <MessageSquareText size={20} aria-hidden="true" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink">No conversations started yet</p>
+              <p className="mx-auto mt-1 max-w-[340px] text-[13px] text-stone-500">
+                Open any accessible creator profile from discovery to send your first collaboration message.
               </p>
               <Link
                 href="/brand/dashboard/creators"
-                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3.5 text-[13px] font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50"
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#14231a] px-4 text-xs font-semibold text-white transition hover:bg-[#1e3528]"
               >
-                Browse creators
+                Explore creators <ArrowUpRight size={13} aria-hidden="true" />
               </Link>
             </div>
           )}
         </section>
 
         <div className="space-y-6">
-          <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]" aria-labelledby="company-details-title">
-            <h2 id="company-details-title" className="text-[15px] font-semibold text-ink">
-              Hiring profile
-            </h2>
-            <dl className="mt-4 space-y-3 text-sm">
-              <div className="flex items-center justify-between gap-4 border-b border-stone-100 pb-2.5">
+          <section
+            className="overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_2px_10px_rgba(20,35,26,0.03)]"
+            aria-labelledby="company-details-title"
+          >
+            <div className="border-b border-[#edf1e7] bg-[#fafcf8] px-5 py-3.5">
+              <h2 id="company-details-title" className="font-display text-base font-semibold text-ink">
+                Hiring profile
+              </h2>
+            </div>
+            <dl className="divide-y divide-[#eef2e8] px-5 py-1 text-sm">
+              <div className="flex items-center justify-between gap-4 py-3">
                 <dt className="text-xs font-medium text-stone-500">Organization</dt>
-                <dd className="truncate font-medium text-ink">{profile.companyName}</dd>
+                <dd className="truncate font-semibold text-ink">{profile.companyName}</dd>
               </div>
-              <div className="flex items-center justify-between gap-4 border-b border-stone-100 pb-2.5">
+              <div className="flex items-center justify-between gap-4 py-3">
                 <dt className="text-xs font-medium text-stone-500">Category</dt>
-                <dd className="truncate font-medium text-ink">{profile.industry}</dd>
+                <dd className="truncate rounded-md bg-[#edf4df] px-2 py-0.5 text-xs font-semibold text-[#14231a]">
+                  {profile.industry}
+                </dd>
               </div>
-              <div className="flex items-center justify-between gap-4 border-b border-stone-100 pb-2.5">
+              <div className="flex items-center justify-between gap-4 py-3">
                 <dt className="text-xs font-medium text-stone-500">Location</dt>
                 <dd className="inline-flex items-center gap-1.5 truncate font-medium text-ink">
                   <MapPin size={13} className="text-stone-400" aria-hidden="true" />
                   {profile.location}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center justify-between gap-4 py-3">
                 <dt className="text-xs font-medium text-stone-500">Website</dt>
                 <dd className="truncate">
                   {profile.website ? (
@@ -346,7 +406,7 @@ export default async function BrandDashboardPage({
                       href={profile.website}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[13px] font-medium text-[#14231a] underline underline-offset-4 hover:opacity-80"
+                      className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#14231a] underline underline-offset-4 hover:opacity-80"
                     >
                       <Globe size={13} aria-hidden="true" />
                       Visit site
@@ -360,28 +420,33 @@ export default async function BrandDashboardPage({
             </dl>
           </section>
 
-          <section className="rounded-xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,18,0.04)]" aria-labelledby="quick-links-title">
-            <h2 id="quick-links-title" className="text-[15px] font-semibold text-ink">
-              Quick actions
-            </h2>
-            <div className="mt-3 divide-y divide-stone-100">
+          <section
+            className="overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_2px_10px_rgba(20,35,26,0.03)]"
+            aria-labelledby="quick-links-title"
+          >
+            <div className="border-b border-[#edf1e7] bg-[#fafcf8] px-5 py-3.5">
+              <h2 id="quick-links-title" className="font-display text-base font-semibold text-ink">
+                Quick actions
+              </h2>
+            </div>
+            <div className="divide-y divide-[#eef2e8]">
               <Link
-                href="/brand/dashboard/creators"
-                className="flex items-center justify-between py-2.5 text-[13px] font-medium text-stone-700 transition hover:text-ink"
+                href="/brand/dashboard/messages"
+                className="flex items-center justify-between px-5 py-3 text-[13px] font-medium text-stone-700 transition hover:bg-[#f7faf2] hover:text-[#14231a]"
               >
-                <span>Filter and unlock creator profiles</span>
+                <span>Open creator messages</span>
                 <ArrowUpRight size={14} className="text-stone-400" aria-hidden="true" />
               </Link>
               <Link
                 href="/brand/dashboard/subscriptions#package-access"
-                className="flex items-center justify-between py-2.5 text-[13px] font-medium text-stone-700 transition hover:text-ink"
+                className="flex items-center justify-between px-5 py-3 text-[13px] font-medium text-stone-700 transition hover:bg-[#f7faf2] hover:text-[#14231a]"
               >
-                <span>Compare discovery packages</span>
+                <span>Compare eSewa &amp; Khalti plans</span>
                 <ArrowUpRight size={14} className="text-stone-400" aria-hidden="true" />
               </Link>
               <Link
                 href="/brand/dashboard/notifications"
-                className="flex items-center justify-between py-2.5 text-[13px] font-medium text-stone-700 transition hover:text-ink"
+                className="flex items-center justify-between px-5 py-3 text-[13px] font-medium text-stone-700 transition hover:bg-[#f7faf2] hover:text-[#14231a]"
               >
                 <span>Review payment &amp; expiry alerts</span>
                 <ArrowUpRight size={14} className="text-stone-400" aria-hidden="true" />

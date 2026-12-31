@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import { getDatabase } from "@/lib/db";
 import { sendPendingNotificationEmails } from "@/lib/notification-email";
-import { reconcilePendingEsewaPayments } from "@/lib/billing";
+import { reconcilePendingPayments } from "@/lib/billing";
 
 export async function runSubscriptionMaintenance() {
-  const paymentReconciliation = await reconcilePendingEsewaPayments();
+  const paymentReconciliation = await reconcilePendingPayments();
   const db = getDatabase();
 
   const expiredResult = await db.execute(sql<{ notificationCount: number }>`

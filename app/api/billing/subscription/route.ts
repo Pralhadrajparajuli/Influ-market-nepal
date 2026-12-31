@@ -55,10 +55,13 @@ export async function GET(request: Request) {
         packageName: billingPayments.packageName,
         amount: billingPayments.amount,
         currency: billingPayments.currency,
+        paymentMethod: billingPayments.paymentMethod,
         transactionUuid: billingPayments.transactionUuid,
         status: billingPayments.status,
         gatewayStatus: billingPayments.gatewayStatus,
         esewaReferenceId: billingPayments.esewaReferenceId,
+        gatewayPidx: billingPayments.gatewayPidx,
+        gatewayTransactionId: billingPayments.gatewayTransactionId,
         createdAt: billingPayments.createdAt,
         verifiedAt: billingPayments.verifiedAt,
       })

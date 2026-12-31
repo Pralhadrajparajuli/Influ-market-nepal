@@ -90,7 +90,7 @@ export default function ConversationInbox({
 
   return (
     <section
-      className={`${viewerRole === "influencer" ? "mt-6" : ""} overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]`}
+      className={`${viewerRole === "influencer" ? "mt-6" : ""} overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_4px_18px_rgba(20,35,26,0.04)]`}
       aria-labelledby="inbox-title"
     >
       <h2 id="inbox-title" className="sr-only">Messages</h2>
@@ -107,8 +107,8 @@ export default function ConversationInbox({
         </div>
       ) : conversations.length ? (
         <div className="grid min-h-[540px] lg:grid-cols-[320px_minmax(0,1fr)]">
-          <div className={`flex flex-col border-stone-200/80 lg:border-r ${selectedConversation ? "hidden lg:flex" : "flex"}`}>
-            <div className="border-b border-stone-100 p-3.5">
+          <div className={`flex flex-col border-[#e5ecd9] bg-[#fafcf8] lg:border-r ${selectedConversation ? "hidden lg:flex" : "flex"}`}>
+            <div className="border-b border-[#edf1e7] p-3.5">
               <div className="relative">
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" aria-hidden="true" />
                 <input
@@ -117,12 +117,12 @@ export default function ConversationInbox({
                   onChange={(event) => setThreadQuery(event.target.value)}
                   placeholder="Search conversations..."
                   aria-label="Search conversations"
-                  className="h-9 w-full rounded-lg border border-stone-200 bg-[#fbfbf9] pl-8 pr-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:bg-white focus:outline-none"
+                  className="h-9 w-full rounded-xl border border-[#d5dec9] bg-white pl-8.5 pr-3 text-[13px] text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:outline-none focus:ring-2 focus:ring-[#14231a]/10"
                 />
               </div>
             </div>
 
-            <ul className="flex-1 divide-y divide-stone-100 overflow-y-auto" aria-label="Conversations">
+            <ul className="flex-1 divide-y divide-[#edf1e7] overflow-y-auto" aria-label="Conversations">
               {filteredConversations.map((conversation) => {
                 const isSelected = selectedConversationId === conversation.id;
                 return (
@@ -130,18 +130,18 @@ export default function ConversationInbox({
                     <button
                       className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition ${
                         isSelected
-                          ? "bg-[#f2f5ee]"
-                          : "bg-white hover:bg-stone-50"
+                          ? "bg-[#edf4e0]"
+                          : "bg-transparent hover:bg-[#f3f7ec]"
                       }`}
                       type="button"
                       aria-current={isSelected ? "true" : undefined}
                       onClick={() => setSelectedConversationId(conversation.id)}
                     >
                       <span
-                        className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                        className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl text-xs font-semibold ${
                           isSelected
-                            ? "bg-[#14231a] text-white"
-                            : "bg-stone-100 text-stone-700"
+                            ? "bg-[#14231a] text-lime"
+                            : "bg-[#e9efe1] text-[#14231a]"
                         }`}
                       >
                         {conversation.participantName.slice(0, 2).toUpperCase()}
@@ -171,14 +171,14 @@ export default function ConversationInbox({
             </ul>
           </div>
 
-          <div className={`flex min-h-[540px] flex-col ${selectedConversation ? "flex" : "hidden lg:flex"}`}>
+          <div className={`flex min-h-[540px] flex-col bg-white ${selectedConversation ? "flex" : "hidden lg:flex"}`}>
             {selectedConversation ? (
               <>
-                <div className="flex items-center border-b border-stone-100 px-3 py-2 lg:hidden">
+                <div className="flex items-center border-b border-[#edf1e7] bg-[#fafcf8] px-3 py-2 lg:hidden">
                   <button
                     type="button"
                     onClick={() => setSelectedConversationId("")}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-stone-600 hover:bg-stone-100 hover:text-ink"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#14231a] hover:bg-[#edf4df]"
                   >
                     <ArrowLeft size={14} aria-hidden="true" />
                     All conversations
@@ -194,10 +194,12 @@ export default function ConversationInbox({
                 </div>
               </>
             ) : (
-              <div className="grid flex-1 place-items-center px-6 text-center">
+              <div className="grid flex-1 place-items-center bg-[#f8faf4] px-6 text-center">
                 <div>
-                  <MessageSquareText size={24} className="mx-auto text-stone-300" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-medium text-ink">Select a conversation</p>
+                  <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#edf4df] text-[#14231a]">
+                    <MessageSquareText size={22} aria-hidden="true" />
+                  </span>
+                  <p className="mt-3 text-sm font-semibold text-ink">Select a conversation</p>
                   <p className="mt-1 text-xs text-stone-500">Choose a thread from the left to read and send messages.</p>
                 </div>
               </div>
@@ -206,7 +208,9 @@ export default function ConversationInbox({
         </div>
       ) : (
         <div className="px-6 py-14 text-center">
-          <MessageSquareText size={24} className="mx-auto text-stone-300" aria-hidden="true" />
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#edf4df] text-[#14231a]">
+            <MessageSquareText size={22} aria-hidden="true" />
+          </span>
           <p className="mt-3 text-sm font-semibold text-ink">
             {viewerRole === "influencer" ? "No partnership messages yet" : "Your inbox is empty"}
           </p>
@@ -217,7 +221,7 @@ export default function ConversationInbox({
           </p>
           {viewerRole === "brand" && (
             <Link
-              className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#14231a] px-4 text-[13px] font-medium text-white transition hover:bg-[#1e3528]"
+              className="mt-5 inline-flex h-10 items-center rounded-xl bg-[#14231a] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1f3729]"
               href="/brand/dashboard/creators"
             >
               Browse creators

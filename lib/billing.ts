@@ -13,6 +13,12 @@ import {
   verifyEsewaCallback,
   type EsewaTransactionStatus,
 } from "@/lib/esewa";
+import {
+  getKhaltiConfig,
+  khaltiStatusMatchesPayment,
+  lookupKhaltiPayment,
+  mapKhaltiStatusToLocal,
+} from "@/lib/khalti";
 import { createPaymentFailureNotification } from "@/lib/notification-events";
 import {
   getSubscriptionPackage,
@@ -27,8 +33,10 @@ type PaymentRecord = {
   amount: number;
   durationDays: number;
   profileLimit: number;
+  paymentMethod: string;
   productCode: string;
   transactionUuid: string;
+  gatewayPidx: string | null;
   status: string;
   createdAt: Date;
 };
@@ -53,23 +61,36 @@ export type PaymentProcessingResult = {
 
 const pendingStatuses = ["pending", "unverified"] as const;
 
-async function findPayment(transactionUuid: string): Promise<PaymentRecord | undefined> {
+const paymentSelectFields = {
+  id: billingPayments.id,
+  brandProfileId: billingPayments.brandProfileId,
+  packageId: billingPayments.packageId,
+  packageName: billingPayments.packageName,
+  amount: billingPayments.amount,
+  durationDays: billingPayments.durationDays,
+  profileLimit: billingPayments.profileLimit,
+  paymentMethod: billingPayments.paymentMethod,
+  productCode: billingPayments.productCode,
+  transactionUuid: billingPayments.transactionUuid,
+  gatewayPidx: billingPayments.gatewayPidx,
+  status: billingPayments.status,
+  createdAt: billingPayments.createdAt,
+};
+
+async function findPaymentByTransactionUuid(transactionUuid: string): Promise<PaymentRecord | undefined> {
   const [payment] = await getDatabase()
-    .select({
-      id: billingPayments.id,
-      brandProfileId: billingPayments.brandProfileId,
-      packageId: billingPayments.packageId,
-      packageName: billingPayments.packageName,
-      amount: billingPayments.amount,
-      durationDays: billingPayments.durationDays,
-      profileLimit: billingPayments.profileLimit,
-      productCode: billingPayments.productCode,
-      transactionUuid: billingPayments.transactionUuid,
-      status: billingPayments.status,
-      createdAt: billingPayments.createdAt,
-    })
+    .select(paymentSelectFields)
     .from(billingPayments)
     .where(eq(billingPayments.transactionUuid, transactionUuid))
+    .limit(1);
+  return payment;
+}
+
+async function findPaymentByPidx(pidx: string): Promise<PaymentRecord | undefined> {
+  const [payment] = await getDatabase()
+    .select(paymentSelectFields)
+    .from(billingPayments)
+    .where(eq(billingPayments.gatewayPidx, pidx))
     .limit(1);
   return payment;
 }
@@ -89,33 +110,56 @@ async function setUnverified(transactionUuid: string, reason: string, gatewaySta
     ));
 }
 
-async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransactionStatus) {
+function hasValidStoredPackageSnapshot(payment: PaymentRecord) {
+  const plan = getSubscriptionPackage(payment.packageId);
+  return Boolean(
+    plan &&
+    matchesSubscriptionPackageName(payment.packageId, payment.packageName) &&
+    Number.isSafeInteger(payment.amount) &&
+    payment.amount >= 1 &&
+    Number.isSafeInteger(payment.durationDays) &&
+    payment.durationDays >= 1 &&
+    Number.isSafeInteger(payment.profileLimit) &&
+    payment.profileLimit >= 1,
+  );
+}
+
+async function finalizeGatewayOutcome(
+  payment: PaymentRecord,
+  outcome: {
+    localStatus: Exclude<PaymentProcessingResult["status"], "not_found">;
+    gatewayStatus: string;
+    esewaReferenceId: string | null;
+    gatewayTransactionId: string | null;
+    paymentMethodLabel: "eSewa" | "Khalti";
+  },
+): Promise<PaymentProcessingResult> {
   const db = getDatabase();
-  if (status.status === "COMPLETE") {
+
+  if (outcome.localStatus === "successful") {
     const plan = getSubscriptionPackage(payment.packageId);
-    if (
-      !plan ||
-      !matchesSubscriptionPackageName(payment.packageId, payment.packageName) ||
-      payment.amount < 1 ||
-      payment.durationDays < 1 ||
-      payment.profileLimit < 1
-    ) {
-      await setUnverified(payment.transactionUuid, "Stored package details do not match the server package catalogue.", status.status);
-      return { status: "unverified", newlyActivated: false } satisfies PaymentProcessingResult;
+    if (!plan || !hasValidStoredPackageSnapshot(payment)) {
+      await setUnverified(
+        payment.transactionUuid,
+        "Stored package details do not match the server package catalogue.",
+        outcome.gatewayStatus,
+      );
+      return { status: "unverified", newlyActivated: false };
     }
 
     const result = await db.execute(sql<ActivationRow>`
       WITH updated_payment AS (
         UPDATE billing_payments
         SET status = 'successful',
-            esewa_reference_id = ${status.referenceId},
-            gateway_status = 'COMPLETE',
+            esewa_reference_id = ${outcome.esewaReferenceId},
+            gateway_transaction_id = ${outcome.gatewayTransactionId},
+            gateway_status = ${outcome.gatewayStatus},
             verified_at = now(),
             failure_reason = NULL,
             updated_at = now()
         WHERE transaction_uuid = ${payment.transactionUuid}
           AND status IN ('pending', 'unverified')
-        RETURNING id, brand_profile_id, transaction_uuid
+        RETURNING id, brand_profile_id, transaction_uuid, payment_method
       ),
       retired_subscriptions AS (
         UPDATE brand_subscriptions
@@ -133,6 +177,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           package_name,
           amount,
           currency,
+          payment_method,
           transaction_uuid,
           duration_days,
           starts_at,
@@ -148,6 +193,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           ${plan.name},
           ${payment.amount},
           'NPR',
+          payment.payment_method,
           payment.transaction_uuid,
           ${payment.durationDays},
           now(),
@@ -181,7 +227,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
           'payment-success:' || subscription.payment_id::text,
           'payment_success',
           'Payment successful',
-          'Your NPR ' || ${payment.amount}::text || ' eSewa payment for ' || ${plan.name} || ' was verified.'
+          'Your NPR ' || ${payment.amount}::text || ' ' || ${outcome.paymentMethodLabel} || ' payment for ' || ${plan.name} || ' was verified.'
         FROM activated_subscription AS subscription
         INNER JOIN brand_profiles AS brand ON brand.id = subscription.brand_profile_id
         UNION ALL
@@ -228,7 +274,7 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
         status: "successful",
         newlyActivated: activated.newlyActivated,
         subscriptionId: activated.subscriptionId,
-      } satisfies PaymentProcessingResult;
+      };
     }
 
     const [existingSubscription] = await db
@@ -241,42 +287,24 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
         status: "successful",
         newlyActivated: false,
         subscriptionId: existingSubscription.id,
-      } satisfies PaymentProcessingResult;
+      };
     }
 
-    return { status: "unverified", newlyActivated: false } satisfies PaymentProcessingResult;
-  }
-
-  let localStatus: PaymentProcessingResult["status"];
-  switch (status.status) {
-    case "PENDING":
-      localStatus = "pending";
-      break;
-    case "NOT_FOUND":
-      localStatus = "failed";
-      break;
-    case "CANCELED":
-      localStatus = "cancelled";
-      break;
-    case "FULL_REFUND":
-    case "PARTIAL_REFUND":
-      localStatus = "failed";
-      break;
-    case "AMBIGUOUS":
-      localStatus = "unverified";
-      break;
-    default:
-      throw new Error(`Unsupported eSewa transaction status: ${status.status}`);
+    return { status: "unverified", newlyActivated: false };
   }
 
   await db.transaction(async (tx) => {
     const [updatedPayment] = await tx
       .update(billingPayments)
       .set({
-        status: localStatus,
-        gatewayStatus: status.status,
-        esewaReferenceId: status.referenceId,
-        failureReason: localStatus === "failed" || localStatus === "cancelled" ? status.status : null,
+        status: outcome.localStatus,
+        gatewayStatus: outcome.gatewayStatus,
+        esewaReferenceId: outcome.esewaReferenceId,
+        gatewayTransactionId: outcome.gatewayTransactionId,
+        failureReason:
+          outcome.localStatus === "failed" || outcome.localStatus === "cancelled"
+            ? outcome.gatewayStatus
+            : null,
         updatedAt: new Date(),
       })
       .where(and(
@@ -288,7 +316,9 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
         brandProfileId: billingPayments.brandProfileId,
       });
 
-    if (!updatedPayment || (localStatus !== "failed" && localStatus !== "cancelled")) return;
+    if (!updatedPayment || (outcome.localStatus !== "failed" && outcome.localStatus !== "cancelled")) {
+      return;
+    }
 
     const [brandProfile] = await tx
       .select({ userId: brandProfiles.userId })
@@ -305,26 +335,39 @@ async function applyGatewayStatus(payment: PaymentRecord, status: EsewaTransacti
         paymentId: updatedPayment.id,
         packageName: payment.packageName,
         amount: payment.amount,
-        cancelled: localStatus === "cancelled",
+        cancelled: outcome.localStatus === "cancelled",
       }),
     }).onConflictDoNothing();
   });
 
-  return { status: localStatus, newlyActivated: false };
+  return { status: outcome.localStatus, newlyActivated: false };
 }
 
-export async function processEsewaPayment(
-  transactionUuid: string,
-  callback?: Record<string, unknown>,
-): Promise<PaymentProcessingResult> {
-  const payment = await findPayment(transactionUuid);
-  if (!payment) return { status: "not_found", newlyActivated: false };
+function mapEsewaStatus(status: EsewaTransactionStatus["status"]): Exclude<PaymentProcessingResult["status"], "not_found"> {
+  switch (status) {
+    case "COMPLETE":
+      return "successful";
+    case "PENDING":
+      return "pending";
+    case "NOT_FOUND":
+    case "FULL_REFUND":
+    case "PARTIAL_REFUND":
+      return "failed";
+    case "CANCELED":
+      return "cancelled";
+    case "AMBIGUOUS":
+      return "unverified";
+    default:
+      throw new Error(`Unsupported eSewa transaction status: ${status}`);
+  }
+}
 
+async function resolveAlreadyProcessedPayment(payment: PaymentRecord): Promise<PaymentProcessingResult | null> {
   if (payment.status === "successful") {
     const [subscription] = await getDatabase()
       .select({ id: brandSubscriptions.id })
       .from(brandSubscriptions)
-      .where(eq(brandSubscriptions.transactionUuid, transactionUuid))
+      .where(eq(brandSubscriptions.transactionUuid, payment.transactionUuid))
       .limit(1);
     return subscription
       ? { status: "successful", newlyActivated: false, subscriptionId: subscription.id }
@@ -333,16 +376,25 @@ export async function processEsewaPayment(
   if (!pendingStatuses.includes(payment.status as (typeof pendingStatuses)[number])) {
     return { status: payment.status as PaymentProcessingResult["status"], newlyActivated: false };
   }
+  return null;
+}
 
-  const plan = getSubscriptionPackage(payment.packageId);
-  if (
-    !plan ||
-    !matchesSubscriptionPackageName(payment.packageId, payment.packageName) ||
-    !Number.isSafeInteger(payment.amount) ||
-    payment.amount < 1 ||
-    payment.durationDays < 1 ||
-    payment.profileLimit < 1
-  ) {
+export async function processEsewaPayment(
+  transactionUuid: string,
+  callback?: Record<string, unknown>,
+): Promise<PaymentProcessingResult> {
+  const payment = await findPaymentByTransactionUuid(transactionUuid);
+  if (!payment) return { status: "not_found", newlyActivated: false };
+
+  const alreadyResolved = await resolveAlreadyProcessedPayment(payment);
+  if (alreadyResolved) return alreadyResolved;
+
+  if (payment.paymentMethod !== "esewa") {
+    await setUnverified(transactionUuid, "Payment method did not match the eSewa verification flow.");
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  if (!hasValidStoredPackageSnapshot(payment)) {
     await setUnverified(transactionUuid, "Stored payment amount does not match the server package catalogue.");
     return { status: "unverified", newlyActivated: false };
   }
@@ -376,13 +428,145 @@ export async function processEsewaPayment(
     return { status: "unverified", newlyActivated: false };
   }
 
-  return applyGatewayStatus(payment, gatewayStatus);
+  return finalizeGatewayOutcome(payment, {
+    localStatus: mapEsewaStatus(gatewayStatus.status),
+    gatewayStatus: gatewayStatus.status,
+    esewaReferenceId: gatewayStatus.referenceId,
+    gatewayTransactionId: gatewayStatus.referenceId,
+    paymentMethodLabel: "eSewa",
+  });
 }
 
-export async function reconcilePendingEsewaPayments(limit = 50) {
+export async function processKhaltiPayment(input: {
+  pidx?: string;
+  transactionUuid?: string;
+}): Promise<PaymentProcessingResult> {
+  const payment = input.pidx
+    ? await findPaymentByPidx(input.pidx)
+    : input.transactionUuid
+      ? await findPaymentByTransactionUuid(input.transactionUuid)
+      : undefined;
+  if (!payment) return { status: "not_found", newlyActivated: false };
+
+  const alreadyResolved = await resolveAlreadyProcessedPayment(payment);
+  if (alreadyResolved) return alreadyResolved;
+
+  if (payment.paymentMethod !== "khalti") {
+    await setUnverified(payment.transactionUuid, "Payment method did not match the Khalti verification flow.");
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  if (!hasValidStoredPackageSnapshot(payment)) {
+    await setUnverified(payment.transactionUuid, "Stored payment amount does not match the server package catalogue.");
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  if (!payment.gatewayPidx) {
+    await setUnverified(payment.transactionUuid, "Khalti checkout identifier was not recorded for this payment.");
+    return { status: "unverified", newlyActivated: false };
+  }
+  if (input.pidx && input.pidx !== payment.gatewayPidx) {
+    await setUnverified(payment.transactionUuid, "Khalti callback identifier did not match the pending payment.");
+    return { status: "unverified", newlyActivated: false };
+  }
+  if (input.transactionUuid && input.transactionUuid !== payment.transactionUuid) {
+    await setUnverified(payment.transactionUuid, "Khalti purchase order identifier did not match the pending payment.");
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  const config = getKhaltiConfig();
+  if (payment.productCode !== config.productCode) {
+    await setUnverified(payment.transactionUuid, "Payment environment does not match the configured Khalti environment.");
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  const lookup = await lookupKhaltiPayment(config, payment.gatewayPidx);
+  if (!khaltiStatusMatchesPayment(lookup, { pidx: payment.gatewayPidx, amountNpr: payment.amount })) {
+    await setUnverified(payment.transactionUuid, "Khalti lookup response did not match the pending payment.", lookup.status);
+    return { status: "unverified", newlyActivated: false };
+  }
+
+  return finalizeGatewayOutcome(payment, {
+    localStatus: mapKhaltiStatusToLocal(lookup),
+    gatewayStatus: lookup.status,
+    esewaReferenceId: null,
+    gatewayTransactionId: lookup.transactionId,
+    paymentMethodLabel: "Khalti",
+  });
+}
+
+export async function cancelPendingBrandPayment(brandProfileId: string): Promise<
+  | { cancelled: true }
+  | { cancelled: false; reason: "none" | "unverified" | "activated"; subscriptionId?: string }
+> {
+  const db = getDatabase();
+  const [pending] = await db
+    .select(paymentSelectFields)
+    .from(billingPayments)
+    .where(and(
+      eq(billingPayments.brandProfileId, brandProfileId),
+      inArray(billingPayments.status, pendingStatuses),
+    ))
+    .limit(1);
+
+  if (!pending) return { cancelled: false, reason: "none" };
+  if (pending.status === "unverified") return { cancelled: false, reason: "unverified" };
+
+  try {
+    if (pending.paymentMethod === "esewa") {
+      const checked = await processEsewaPayment(pending.transactionUuid);
+      if (checked.status === "successful") {
+        return { cancelled: false, reason: "activated", subscriptionId: checked.subscriptionId };
+      }
+      if (checked.status === "failed" || checked.status === "cancelled") {
+        return { cancelled: true };
+      }
+    } else if (pending.paymentMethod === "khalti" && pending.gatewayPidx) {
+      const checked = await processKhaltiPayment({
+        pidx: pending.gatewayPidx,
+        transactionUuid: pending.transactionUuid,
+      });
+      if (checked.status === "successful") {
+        return { cancelled: false, reason: "activated", subscriptionId: checked.subscriptionId };
+      }
+      if (checked.status === "failed" || checked.status === "cancelled") {
+        return { cancelled: true };
+      }
+    }
+  } catch (error) {
+    console.warn("Gateway check failed while cancelling a pending payment; cancelling locally.", {
+      transactionUuid: pending.transactionUuid,
+      error: error instanceof Error ? error.message : "Unknown gateway error",
+    });
+  }
+
+  await db
+    .update(billingPayments)
+    .set({
+      status: "cancelled",
+      failureReason: "Cancelled by advertiser before completion.",
+      updatedAt: new Date(),
+    })
+    .where(and(
+      eq(billingPayments.id, pending.id),
+      eq(billingPayments.status, "pending"),
+    ));
+
+  return { cancelled: true };
+}
+
+export async function reconcilePendingPayments(limit = 50) {
   const cutoff = new Date(Date.now() - 5 * 60 * 1000);
   const payments = await getDatabase()
-    .select({ transactionUuid: billingPayments.transactionUuid })
+    .select({
+      transactionUuid: billingPayments.transactionUuid,
+      paymentMethod: billingPayments.paymentMethod,
+      gatewayPidx: billingPayments.gatewayPidx,
+      packageName: billingPayments.packageName,
+      amount: billingPayments.amount,
+      id: billingPayments.id,
+      brandProfileId: billingPayments.brandProfileId,
+    })
     .from(billingPayments)
     .where(and(
       inArray(billingPayments.status, pendingStatuses),
@@ -394,11 +578,36 @@ export async function reconcilePendingEsewaPayments(limit = 50) {
   let unresolved = 0;
   for (const payment of payments) {
     try {
-      const result = await processEsewaPayment(payment.transactionUuid);
-      if (result.status === "successful") successful += 1;
-      else unresolved += 1;
+      if (payment.paymentMethod === "khalti") {
+        if (!payment.gatewayPidx) {
+          await getDatabase()
+            .update(billingPayments)
+            .set({
+              status: "failed",
+              failureReason: "Khalti checkout was not initiated.",
+              updatedAt: new Date(),
+            })
+            .where(and(
+              eq(billingPayments.id, payment.id),
+              inArray(billingPayments.status, pendingStatuses),
+            ));
+          unresolved += 1;
+          continue;
+        }
+        const result = await processKhaltiPayment({
+          pidx: payment.gatewayPidx,
+          transactionUuid: payment.transactionUuid,
+        });
+        if (result.status === "successful") successful += 1;
+        else unresolved += 1;
+      } else {
+        const result = await processEsewaPayment(payment.transactionUuid);
+        if (result.status === "successful") successful += 1;
+        else unresolved += 1;
+      }
     } catch (error) {
-      console.error("Could not reconcile an eSewa payment.", {
+      console.error("Could not reconcile a pending payment.", {
+        paymentMethod: payment.paymentMethod,
         transactionUuid: payment.transactionUuid,
         error: error instanceof Error ? error.message : "Unknown status verification error.",
       });
@@ -407,4 +616,19 @@ export async function reconcilePendingEsewaPayments(limit = 50) {
   }
 
   return { checked: payments.length, successful, unresolved };
+}
+
+export const reconcilePendingEsewaPayments = reconcilePendingPayments;
+
+export function getBrandPaymentRedirectUrl(requestUrl: string, status: string) {
+  let origin = new URL(requestUrl).origin;
+  const appUrl = process.env.APP_URL;
+  if (appUrl) {
+    try {
+      origin = new URL(appUrl).origin;
+    } catch {
+      console.error("APP_URL is invalid while handling payment callback.");
+    }
+  }
+  return new URL(`/brand/dashboard?payment=${encodeURIComponent(status)}`, origin);
 }

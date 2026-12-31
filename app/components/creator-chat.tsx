@@ -147,24 +147,27 @@ export default function CreatorChat({
   return (
     <section
       className={`flex flex-col overflow-hidden bg-white ${
-        embedded ? "h-full" : "rounded-xl border border-stone-200"
+        embedded ? "h-full" : "rounded-2xl border border-[#dfe6d5] shadow-[0_2px_12px_rgba(20,35,26,0.04)]"
       }`}
       aria-labelledby="creator-chat-title"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-stone-200/80 px-5 py-3.5">
+      <header className="flex items-center justify-between gap-3 border-b border-[#edf1e7] bg-[#fafcf8] px-5 py-3.5">
         <div className="min-w-0">
-          <h2 id="creator-chat-title" className="truncate text-sm font-semibold text-ink">
+          <h2 id="creator-chat-title" className="truncate font-display text-sm font-semibold text-ink">
             {participantName ?? "Partnership messages"}
           </h2>
           <p className="mt-0.5 text-xs text-stone-500">
             Private thread visible only to participants
           </p>
         </div>
+        <span className="hidden shrink-0 items-center rounded-full bg-[#edf4df] px-2.5 py-0.5 text-[11px] font-semibold text-[#14231a] sm:inline-flex">
+          Direct thread
+        </span>
       </header>
 
       <div
         ref={scrollContainerRef}
-        className={`flex-1 space-y-3 overflow-y-auto bg-[#fafaf8] p-4 sm:p-5 ${
+        className={`flex-1 space-y-3 overflow-y-auto bg-[#f5f7f2] p-4 sm:p-5 ${
           embedded ? "min-h-[260px]" : "max-h-[420px] min-h-[220px]"
         }`}
         aria-live="polite"
@@ -180,14 +183,14 @@ export default function CreatorChat({
             return (
               <article
                 key={message.id}
-                className={`max-w-[82%] rounded-xl px-3.5 py-2.5 shadow-[0_1px_1px_rgba(0,0,0,0.03)] ${
+                className={`max-w-[82%] px-3.5 py-2.5 shadow-[0_1px_2px_rgba(20,35,26,0.04)] ${
                   isOwnMessage
-                    ? "ml-auto bg-[#14231a] text-white"
-                    : "mr-auto border border-stone-200/90 bg-white text-ink"
+                    ? "ml-auto rounded-2xl rounded-br-sm bg-[#14231a] text-white"
+                    : "mr-auto rounded-2xl rounded-bl-sm border border-[#dfe6d5] bg-white text-ink"
                 }`}
               >
                 <div className="mb-1 flex items-center justify-between gap-4">
-                  <p className={`text-[11px] font-medium ${isOwnMessage ? "text-white/75" : "text-stone-500"}`}>
+                  <p className={`text-[11px] font-semibold ${isOwnMessage ? "text-lime" : "text-stone-500"}`}>
                     {isOwnMessage ? "You" : message.senderName}
                   </p>
                   <time
@@ -210,11 +213,11 @@ export default function CreatorChat({
         )}
       </div>
 
-      <div className="border-t border-stone-200/80 bg-white p-3.5 sm:p-4">
+      <div className="border-t border-[#edf1e7] bg-white p-3.5 sm:p-4">
         <form className="flex items-end gap-2.5" noValidate onSubmit={handleSubmit(onSubmit)}>
           <label className="sr-only" htmlFor="chat-message">Write a message</label>
           <textarea
-            className="min-h-[42px] max-h-32 flex-1 resize-none rounded-lg border border-stone-200 bg-[#fbfbf9] px-3 py-2.5 text-[13.5px] leading-5 text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#14231a]/10"
+            className="min-h-[42px] max-h-32 flex-1 resize-none rounded-xl border border-[#d5dec9] bg-[#fafcf8] px-3.5 py-2.5 text-[13.5px] leading-5 text-ink placeholder:text-stone-400 focus:border-[#14231a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#14231a]/10"
             id="chat-message"
             placeholder="Write a message... (Enter to send)"
             rows={1}
@@ -224,7 +227,7 @@ export default function CreatorChat({
             {...register("message")}
           />
           <button
-            className="inline-flex h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#14231a] px-3.5 text-[13px] font-medium text-white transition hover:bg-[#1e3528] disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
+            className="inline-flex h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#14231a] px-4 text-[13px] font-semibold text-white transition hover:bg-[#1f3729] disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
             type="submit"
             aria-label="Send message"
             disabled={!draft?.trim() || isSending}

@@ -146,19 +146,19 @@ export default function NotificationsCenter() {
 
   return (
     <section
-      className="overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(16,24,18,0.04)]"
+      className="overflow-hidden rounded-2xl border border-[#dfe6d5] bg-white shadow-[0_4px_18px_rgba(20,35,26,0.04)]"
       aria-labelledby="notifications-title"
     >
       <h2 id="notifications-title" className="sr-only">Notification history</h2>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-5 py-3.5">
-        <div className="inline-flex rounded-lg bg-stone-100 p-1" role="tablist" aria-label="Filter notifications">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1e7] bg-[#fafcf8] px-5 py-3.5 sm:px-6">
+        <div className="inline-flex rounded-xl bg-[#e9efe1] p-1" role="tablist" aria-label="Filter notifications">
           <button
             type="button"
             role="tab"
             aria-selected={filter === "all"}
             onClick={() => setFilter("all")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-              filter === "all" ? "bg-white text-ink shadow-2xs" : "text-stone-600 hover:text-ink"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              filter === "all" ? "bg-[#14231a] text-white shadow-2xs" : "text-stone-600 hover:text-ink"
             }`}
           >
             All ({notifications.length})
@@ -168,8 +168,8 @@ export default function NotificationsCenter() {
             role="tab"
             aria-selected={filter === "unread"}
             onClick={() => setFilter("unread")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-              filter === "unread" ? "bg-white text-ink shadow-2xs" : "text-stone-600 hover:text-ink"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              filter === "unread" ? "bg-[#14231a] text-white shadow-2xs" : "text-stone-600 hover:text-ink"
             }`}
           >
             Unread ({unreadCount})
@@ -177,7 +177,7 @@ export default function NotificationsCenter() {
         </div>
 
         <button
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d5dec9] bg-white px-3.5 text-xs font-semibold text-[#14231a] transition hover:border-[#14231a] hover:bg-[#14231a] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
           type="button"
           disabled={unreadCount === 0 || isMarkingAll}
           onClick={() => void markAsRead()}
@@ -198,22 +198,22 @@ export default function NotificationsCenter() {
           Loading notifications...
         </p>
       ) : visibleNotifications.length ? (
-        <ul className="divide-y divide-stone-100">
+        <ul className="divide-y divide-[#edf1e7]">
           {visibleNotifications.map((notification) => {
             const isUnread = !notification.readAt;
             return (
               <li
                 key={notification.id}
-                className={`flex flex-col gap-3 px-5 py-4 transition sm:flex-row sm:items-start sm:justify-between ${
-                  isUnread ? "bg-[#f8faf6]" : "bg-white"
+                className={`flex flex-col gap-3 px-5 py-4 transition sm:flex-row sm:items-start sm:justify-between sm:px-6 ${
+                  isUnread ? "bg-[#f5faed]/80" : "bg-white hover:bg-[#fafcf8]"
                 }`}
               >
                 <div className="flex min-w-0 gap-3.5">
                   <span
-                    className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border ${
+                    className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl border ${
                       isUnread
-                        ? "border-[#d8e3cd] bg-[#eef4e7] text-[#14231a]"
-                        : "border-stone-200 bg-stone-50 text-stone-500"
+                        ? "border-[#cddab8] bg-[#e9f2db] text-[#14231a]"
+                        : "border-[#e5ecd9] bg-[#fafcf8] text-stone-500"
                     }`}
                   >
                     <NotificationIcon type={notification.type} />
@@ -224,7 +224,17 @@ export default function NotificationsCenter() {
                         <span className="size-2 rounded-full bg-[#14231a]" aria-hidden="true" />
                       )}
                       <h3 className="text-[13.5px] font-semibold text-ink">{notification.title}</h3>
-                      <span className="rounded bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          notification.type === "new_message"
+                            ? "bg-[#edf4df] text-[#14231a]"
+                            : notification.type === "payment_failed"
+                              ? "bg-red-50 text-red-700"
+                              : notification.type === "payment_success"
+                                ? "bg-emerald-50 text-emerald-800"
+                                : "bg-stone-100 text-stone-600"
+                        }`}
+                      >
                         {notificationKind(notification.type)}
                       </span>
                     </div>
@@ -238,12 +248,12 @@ export default function NotificationsCenter() {
                 </div>
 
                 {notification.readAt ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-stone-400 sm:self-center">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-500 sm:self-center">
                     <Check size={13} aria-hidden="true" /> Read
                   </span>
                 ) : (
                   <button
-                    className="inline-flex h-8 shrink-0 items-center self-start rounded-md border border-stone-200 bg-white px-2.5 text-xs font-medium text-ink transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50 sm:self-center"
+                    className="inline-flex h-8 shrink-0 items-center self-start rounded-lg border border-[#d5dec9] bg-white px-3 text-xs font-semibold text-[#14231a] transition hover:border-[#14231a] hover:bg-[#14231a] hover:text-white disabled:opacity-50 sm:self-center"
                     type="button"
                     disabled={markingId === notification.id || isMarkingAll}
                     onClick={() => void markAsRead(notification.id)}
@@ -257,8 +267,10 @@ export default function NotificationsCenter() {
         </ul>
       ) : (
         <div className="px-5 py-14 text-center">
-          <Bell size={24} className="mx-auto text-stone-300" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium text-ink">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#edf4df] text-[#14231a]">
+            <Bell size={22} aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-sm font-semibold text-ink">
             {filter === "unread" ? "No unread notifications" : "You’re all caught up"}
           </p>
           <p className="mt-1 text-xs text-stone-500">
@@ -270,9 +282,9 @@ export default function NotificationsCenter() {
       )}
 
       {hasMore && (
-        <div className="border-t border-stone-100 px-5 py-3.5 text-center">
+        <div className="border-t border-[#edf1e7] bg-[#fafcf8] px-5 py-3.5 text-center">
           <button
-            className="inline-flex h-9 items-center rounded-lg border border-stone-200 bg-white px-4 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50"
+            className="inline-flex h-9 items-center rounded-xl border border-[#d5dec9] bg-white px-4 text-xs font-semibold text-[#14231a] transition hover:border-[#14231a] hover:bg-[#14231a] hover:text-white disabled:opacity-50"
             type="button"
             disabled={isLoadingMore}
             onClick={() => void loadMore()}

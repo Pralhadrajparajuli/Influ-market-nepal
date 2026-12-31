@@ -95,6 +95,15 @@ export function getEsewaConfig(): EsewaConfig {
   };
 }
 
+export function isEsewaConfigured() {
+  try {
+    getEsewaConfig();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function amountToPaisa(value: unknown): number | undefined {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
   const raw = String(value).trim();

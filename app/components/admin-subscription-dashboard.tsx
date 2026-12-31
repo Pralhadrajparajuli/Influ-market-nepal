@@ -29,6 +29,7 @@ const adminDataSchema = z.object({
     packageId: z.string(),
     packageName: z.string(),
     amount: z.number(),
+    paymentMethod: z.string().optional(),
     transactionUuid: z.string(),
     startsAt: z.string(),
     expiresAt: z.string(),
@@ -45,11 +46,14 @@ const adminDataSchema = z.object({
     packageName: z.string(),
     amount: z.number(),
     currency: z.string(),
+    paymentMethod: z.string().optional(),
     transactionUuid: z.string(),
     productCode: z.string(),
     status: z.string(),
     gatewayStatus: z.string().nullable(),
     esewaReferenceId: z.string().nullable(),
+    gatewayPidx: z.string().nullable().optional(),
+    gatewayTransactionId: z.string().nullable().optional(),
     failureReason: z.string().nullable(),
     verifiedAt: z.string().nullable(),
     createdAt: z.string(),
@@ -82,6 +86,10 @@ function formatDate(value: string) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function formatPaymentMethod(method?: string) {
+  return method === "khalti" ? "Khalti" : "eSewa";
 }
 
 function statusBadgeClass(status: string) {
@@ -238,7 +246,7 @@ export default function AdminSubscriptionDashboard() {
             Subscriptions &amp; billing
           </h1>
           <p className="mt-1 text-sm text-stone-500">
-            Verify eSewa transactions, audit unlocked profiles, and manage active advertiser plans.
+            Verify eSewa and Khalti transactions, audit unlocked profiles, and manage active advertiser plans.
           </p>
         </div>
 
@@ -421,7 +429,9 @@ export default function AdminSubscriptionDashboard() {
                           </td>
                           <td className="px-3 py-3.5">
                             <p className="font-medium text-ink">{subscription.packageName}</p>
-                            <p className="text-xs tabular-nums text-stone-500">NPR {subscription.amount}</p>
+                            <p className="text-xs tabular-nums text-stone-500">
+                              NPR {subscription.amount} · {formatPaymentMethod(subscription.paymentMethod)}
+                            </p>
                           </td>
                           <td className="px-3 py-3.5 text-xs tabular-nums text-stone-600">
                             <p>{formatDate(subscription.startsAt)}</p>
@@ -484,48 +494,57 @@ export default function AdminSubscriptionDashboard() {
                       <th className="px-5 py-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 text-[13px]">
-                    {filteredPayments.map((payment) => (
-                      <tr key={payment.id} className="hover:bg-stone-50/70">
-                        <td className="px-5 py-3.5">
-                          <p className="font-medium text-ink">{payment.companyName}</p>
-                          <p className="text-xs text-stone-500">{payment.advertiserEmail}</p>
-                        </td>
-                        <td className="px-3 py-3.5 font-medium text-ink">{payment.packageName}</td>
-                        <td className="px-3 py-3.5 tabular-nums text-stone-700">
-                          {payment.currency} {payment.amount.toLocaleString("en-NP")}
-                        </td>
-                        <td className="max-w-[240px] break-all px-3 py-3.5 font-mono text-xs text-stone-500">
-                          <p>{payment.transactionUuid}</p>
-                          {payment.esewaReferenceId && (
-                            <p className="mt-0.5 text-stone-400">Ref: {payment.esewaReferenceId}</p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3.5 text-xs text-stone-600">
-                          <p>{payment.gatewayStatus ?? "Not verified"}</p>
-                          <p className="text-stone-400">{payment.productCode}</p>
-                          {payment.failureReason && (
-                            <p className="mt-0.5 text-red-700">{payment.failureReason}</p>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-500">
-                          {formatDate(payment.createdAt)}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(payment.status)}`}>
-                            {payment.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredPayments.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="px-5 py-10 text-center text-sm text-stone-500">
-                          No matching payments.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
+                    <tbody className="divide-y divide-stone-100 text-[13px]">
+                      {filteredPayments.map((payment) => {
+                        const reference = payment.gatewayTransactionId || payment.esewaReferenceId;
+                        return (
+                          <tr key={payment.id} className="hover:bg-stone-50/70">
+                            <td className="px-5 py-3.5">
+                              <p className="font-medium text-ink">{payment.companyName}</p>
+                              <p className="text-xs text-stone-500">{payment.advertiserEmail}</p>
+                            </td>
+                            <td className="px-3 py-3.5">
+                              <p className="font-medium text-ink">{payment.packageName}</p>
+                              <p className="text-xs text-stone-500">{formatPaymentMethod(payment.paymentMethod)}</p>
+                            </td>
+                            <td className="px-3 py-3.5 tabular-nums text-stone-700">
+                              {payment.currency} {payment.amount.toLocaleString("en-NP")}
+                            </td>
+                            <td className="max-w-[240px] break-all px-3 py-3.5 font-mono text-xs text-stone-500">
+                              <p>{payment.transactionUuid}</p>
+                              {payment.gatewayPidx && (
+                                <p className="mt-0.5 text-stone-400">PIDX: {payment.gatewayPidx}</p>
+                              )}
+                              {reference && (
+                                <p className="mt-0.5 text-stone-400">Ref: {reference}</p>
+                              )}
+                            </td>
+                            <td className="px-3 py-3.5 text-xs text-stone-600">
+                              <p>{payment.gatewayStatus ?? "Not verified"}</p>
+                              <p className="text-stone-400">{payment.productCode}</p>
+                              {payment.failureReason && (
+                                <p className="mt-0.5 text-red-700">{payment.failureReason}</p>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3.5 tabular-nums text-xs text-stone-500">
+                              {formatDate(payment.createdAt)}
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass(payment.status)}`}>
+                                {payment.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredPayments.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="px-5 py-10 text-center text-sm text-stone-500">
+                            No matching payments.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
                 </table>
               </div>
             </section>
